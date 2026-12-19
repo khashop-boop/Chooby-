@@ -95,6 +95,8 @@ export function OrderFormModal({
   const [form, setForm] = useState<OrderInput>(() =>
     makeEmptyOrderForm(lockedCustomer || customers[0], orders.length + 1)
   );
+  const [purchaseCostInput, setPurchaseCostInput] = useState('');
+  const [sellingPriceInput, setSellingPriceInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -119,9 +121,13 @@ export function OrderFormModal({
         estimatedDelivery: editingOrder.estimatedDelivery || '',
         notes: editingOrder.notes || '',
       });
+      setPurchaseCostInput(String(editingOrder.unitPurchaseCost));
+      setSellingPriceInput(String(editingOrder.unitSellingPrice));
     } else {
       const target = lockedCustomer || customers[0];
       setForm(makeEmptyOrderForm(target, orders.length + 1));
+      setPurchaseCostInput('');
+      setSellingPriceInput('');
     }
   }, [open, editingOrder, lockedCustomer, customers, orders.length]);
 
@@ -189,9 +195,19 @@ export function OrderFormModal({
       setFormError('Product image must be a valid HTTPS URL or uploaded image.');
       return;
     }
+    if (purchaseCostInput.trim() === '' || Number.isNaN(Number(purchaseCostInput)) || Number(purchaseCostInput) < 0) {
+      setFormError('Please enter a valid purchase cost per unit.');
+      return;
+    }
+    if (sellingPriceInput.trim() === '' || Number.isNaN(Number(sellingPriceInput)) || Number(sellingPriceInput) < 0) {
+      setFormError('Please enter a valid selling price per unit.');
+      return;
+    }
 
     const payload: OrderInput = {
       ...form,
+      unitPurchaseCost: Number(purchaseCostInput),
+      unitSellingPrice: Number(sellingPriceInput),
       customerName: cust.fullName,
     };
 
@@ -363,13 +379,18 @@ export function OrderFormModal({
               min="0"
               step="0.01"
               required
-              value={form.unitPurchaseCost}
-              onChange={(e) =>
+              placeholder="Enter amount"
+              value={purchaseCostInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setPurchaseCostInput(raw);
+                const parsed = Number(raw);
                 setForm((p) => ({
                   ...p,
-                  unitPurchaseCost: Number(e.target.value) || 0,
-                }))
-              }
+                  unitPurchaseCost:
+                    raw !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
+                }));
+              }}
               className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
             />
           </div>
@@ -382,13 +403,18 @@ export function OrderFormModal({
               min="0"
               step="0.01"
               required
-              value={form.unitSellingPrice}
-              onChange={(e) =>
+              placeholder="Enter amount"
+              value={sellingPriceInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setSellingPriceInput(raw);
+                const parsed = Number(raw);
                 setForm((p) => ({
                   ...p,
-                  unitSellingPrice: Number(e.target.value) || 0,
-                }))
-              }
+                  unitSellingPrice:
+                    raw !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
+                }));
+              }}
               className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
             />
           </div>
