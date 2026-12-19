@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Upload } from 'lucide-react';
 import {
   computeCustomerAnalytics,
@@ -99,9 +99,17 @@ export function OrderFormModal({
   const [sellingPriceInput, setSellingPriceInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const lastResetKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      lastResetKeyRef.current = null;
+      return;
+    }
+    const resetKey = `${editingOrder?.id || 'new'}::${lockedCustomer?.id || 'any'}`;
+    if (lastResetKeyRef.current === resetKey) return;
+    lastResetKeyRef.current = resetKey;
+
     setFormError(null);
     if (editingOrder) {
       setForm({
@@ -121,8 +129,12 @@ export function OrderFormModal({
         estimatedDelivery: editingOrder.estimatedDelivery || '',
         notes: editingOrder.notes || '',
       });
-      setPurchaseCostInput(String(editingOrder.unitPurchaseCost));
-      setSellingPriceInput(String(editingOrder.unitSellingPrice));
+      setPurchaseCostInput(
+        editingOrder.unitPurchaseCost === 0 ? '' : String(editingOrder.unitPurchaseCost)
+      );
+      setSellingPriceInput(
+        editingOrder.unitSellingPrice === 0 ? '' : String(editingOrder.unitSellingPrice)
+      );
     } else {
       const target = lockedCustomer || customers[0];
       setForm(makeEmptyOrderForm(target, orders.length + 1));
