@@ -424,13 +424,12 @@ export function exportStatementPdf(
     theme: 'grid',
     headStyles: { fillColor: primary, textColor: 255, fontSize: 9 },
     styles: { fontSize: 9, cellPadding: 6 },
-    head: [['Total Payments', 'Total Charges', 'Orders', 'Profit Earned', 'Current Balance', 'Debt']],
+    head: [['Total Payments', 'Total Charges', 'Orders', 'Current Balance', 'Debt']],
     body: [
       [
         pdfCurrency(analytics.totalPayments, sym),
         pdfCurrency(analytics.totalMoneySpent, sym),
         String(analytics.totalOrders),
-        pdfCurrency(analytics.totalProfitEarned, sym),
         pdfCurrency(analytics.walletBalance, sym),
         pdfCurrency(analytics.outstandingDebt, sym),
       ],
