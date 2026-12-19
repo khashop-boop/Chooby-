@@ -56,8 +56,8 @@ export type CurrencyOption = {
 };
 
 export const CURRENCY_OPTIONS: CurrencyOption[] = [
-  { code: 'USD', symbol: '$', label: 'US Dollar (USD)' },
   { code: 'NGN', symbol: '₦', label: 'Nigerian Naira (NGN)' },
+  { code: 'USD', symbol: '$', label: 'US Dollar (USD)' },
   { code: 'EUR', symbol: '€', label: 'Euro (EUR)' },
   { code: 'GBP', symbol: '£', label: 'British Pound (GBP)' },
   { code: 'CAD', symbol: 'CA$', label: 'Canadian Dollar (CAD)' },

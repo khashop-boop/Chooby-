@@ -21,14 +21,10 @@ function hexToRgb(hex: string): [number, number, number] {
   return [r, g, b];
 }
 
-function pdfCurrency(amount: number, symbol: string): string {
-  // jsPDF built-in Helvetica lacks some Unicode symbols (like ₦, ₵); fallback gracefully in PDF text
-  const safeSymbol = /^[$\u00A3\u20AC\u00A5R]|^[A-Z]+\s?$/.test(symbol) ? symbol : '';
-  if (safeSymbol) return formatMoney(amount, safeSymbol);
-  return `${amount < 0 ? '-' : ''}${Math.abs(amount).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+function pdfCurrency(amount: number, symbol: string, fallbackCode = 'NGN'): string {
+  // jsPDF built-in Helvetica lacks some Unicode symbols (like ₦, ₵); use ISO code prefix clearly
+  const safeSymbol = /^[$\u00A3\u20AC\u00A5R]|^[A-Z]+\s?$/.test(symbol) ? symbol : `${fallbackCode} `;
+  return formatMoney(amount, safeSymbol);
 }
 
 export function exportBusinessReportPdf(params: {
@@ -387,8 +383,8 @@ export function exportReceiptPdf(
       ['Payment Method', tx.paymentMethod],
       ['Reference', tx.reference || '—'],
       ['Date', formatDateDisplay(tx.date)],
-      ['Amount', `${pdfCurrency(tx.amount, sym)} ${settings.currencyCode}`],
-      ['Updated Wallet Balance', `${pdfCurrency(currentBalance, sym)} ${settings.currencyCode}`],
+      ['Amount', pdfCurrency(tx.amount, sym, settings.currencyCode)],
+      ['Updated Wallet Balance', pdfCurrency(currentBalance, sym, settings.currencyCode)],
       ['Notes', tx.notes || '—'],
     ],
   });

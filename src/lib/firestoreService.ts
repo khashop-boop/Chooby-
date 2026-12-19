@@ -46,8 +46,8 @@ export function getDefaultSettings(ownerId: string, email?: string | null): Busi
     phone: '',
     address: '',
     website: '',
-    currencyCode: 'USD',
-    currencySymbol: '$',
+    currencyCode: 'NGN',
+    currencySymbol: '₦',
     primaryColor: '#0E4B3A',
     accentColor: '#A68A4F',
     invoiceFooter: 'Thank you for trusting Chooby la prospera with your personal shopping.',
@@ -94,8 +94,8 @@ export async function saveBusinessSettings(
     phone: clampStr(input.phone, LIMITS.phone),
     address: clampStr(input.address, 300),
     website: clampStr(input.website, LIMITS.website),
-    currencyCode: clampStr(input.currencyCode.toUpperCase(), 3) || 'USD',
-    currencySymbol: clampStr(input.currencySymbol, 6) || '$',
+    currencyCode: clampStr(input.currencyCode.toUpperCase(), 3) || 'NGN',
+    currencySymbol: clampStr(input.currencySymbol, 6) || '₦',
     primaryColor: /^#[0-9a-fA-F]{6}$/.test(input.primaryColor) ? input.primaryColor : '#0E4B3A',
     accentColor: /^#[0-9a-fA-F]{6}$/.test(input.accentColor) ? input.accentColor : '#A68A4F',
     invoiceFooter: clampStr(input.invoiceFooter, LIMITS.footer),
@@ -777,7 +777,7 @@ export async function seedSampleData(ownerId: string, actorEmail: string): Promi
     customerId: c1,
     customerName: 'Amara Okafor',
     type: WalletTransactionType.DEPOSIT,
-    amount: 1200,
+    amount: 250000,
     paymentMethod: 'Bank Transfer',
     reference: 'TRF-2026-0084',
     date: today,
@@ -789,16 +789,16 @@ export async function seedSampleData(ownerId: string, actorEmail: string): Promi
     customerId: c2,
     customerName: 'David Mensah',
     type: WalletTransactionType.DEPOSIT,
-    amount: 500,
-    paymentMethod: 'Zelle / Wire',
-    reference: 'ZEL-88210',
+    amount: 95000,
+    paymentMethod: 'Bank Transfer',
+    reference: 'TRF-2026-0092',
     date: today,
     notes: 'Initial deposit toward dress watch order.',
     createdAt: serverTimestamp(),
   });
 
   // 3 orders with our generated studio product photos
-  const o1Calc = computeOrderFinancials(1, 580, 760);
+  const o1Calc = computeOrderFinancials(1, 115000, 155000);
   batchRecords.set(doc(db, 'orders', 'ord_sample_1'), {
     ownerId,
     orderNumber: 'CLP-1001',
@@ -818,7 +818,7 @@ export async function seedSampleData(ownerId: string, actorEmail: string): Promi
     updatedAt: serverTimestamp(),
   });
 
-  const o2Calc = computeOrderFinancials(1, 490, 650);
+  const o2Calc = computeOrderFinancials(1, 98000, 130000);
   batchRecords.set(doc(db, 'orders', 'ord_sample_2'), {
     ownerId,
     orderNumber: 'CLP-1002',
@@ -833,12 +833,12 @@ export async function seedSampleData(ownerId: string, actorEmail: string): Promi
     trackingNumber: 'FDX44019283',
     trackingUrl: '',
     estimatedDelivery: today,
-    notes: 'Remaining balance of 150.00 due upon receipt.',
+    notes: 'Remaining balance of 35,000.00 due upon receipt.',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
-  const o3Calc = computeOrderFinancials(2, 115, 165);
+  const o3Calc = computeOrderFinancials(2, 24000, 35000);
   batchRecords.set(doc(db, 'orders', 'ord_sample_3'), {
     ownerId,
     orderNumber: 'CLP-1003',
@@ -863,7 +863,7 @@ export async function seedSampleData(ownerId: string, actorEmail: string): Promi
     ownerId,
     category: ExpenseCategory.PACKAGING,
     title: 'Branded Emerald Gift Boxes & Ribbon',
-    amount: 42.5,
+    amount: 12500,
     date: today,
     vendor: 'Maison Pack Co.',
     reference: 'INV-PK-309',
@@ -875,7 +875,7 @@ export async function seedSampleData(ownerId: string, actorEmail: string): Promi
     ownerId,
     category: ExpenseCategory.DELIVERY,
     title: 'Local Courier Pickup & Drop-off',
-    amount: 28,
+    amount: 8500,
     date: today,
     vendor: 'Swift Dispatch',
     reference: 'SD-7741',

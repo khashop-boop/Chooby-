@@ -16,7 +16,7 @@ export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function formatMoney(amount: number, symbol = '$'): string {
+export function formatMoney(amount: number, symbol = '₦'): string {
   const rounded = roundMoney(amount);
   const abs = Math.abs(rounded);
   const formatted = abs.toLocaleString('en-US', {
@@ -26,7 +26,7 @@ export function formatMoney(amount: number, symbol = '$'): string {
   return rounded < 0 ? `-${symbol}${formatted}` : `${symbol}${formatted}`;
 }
 
-export function formatCompactMoney(amount: number, symbol = '$'): string {
+export function formatCompactMoney(amount: number, symbol = '₦'): string {
   const rounded = roundMoney(amount);
   const abs = Math.abs(rounded);
   const sign = rounded < 0 ? '-' : '';

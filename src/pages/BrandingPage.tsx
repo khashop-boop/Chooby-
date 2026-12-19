@@ -341,7 +341,7 @@ export function BrandingPage({
                 style={{ borderColor: /^#[0-9a-fA-F]{6}$/.test(form.accentColor) ? form.accentColor : '#A68A4F' }}
               >
                 <span>Sample Total</span>
-                <span className="font-mono-num">{form.currencySymbol}760.00</span>
+                <span className="font-mono-num">{form.currencySymbol}155,000.00</span>
               </div>
               <p className="text-xs text-[#52615B] leading-relaxed">
                 {form.invoiceFooter || 'Thank you for your business.'}
