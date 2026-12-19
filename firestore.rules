@@ -1,0 +1,379 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'sarkinfasaha@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner() {
+      return isAdmin();
+    }
+
+    function isSafeDate(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isSafeImageUrl(val) {
+      return val is string && val.size() <= 28000 && (
+        val == '' ||
+        val.matches('^https://.*') ||
+        val.matches('^http://.*') ||
+        val.matches('^/src/assets/images/.*') ||
+        val.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isSafeHttpUrl(val) {
+      return val is string && val.size() <= 500 && (
+        val == '' ||
+        val.matches('^https://.*') ||
+        val.matches('^http://.*')
+      );
+    }
+
+    function approxEqual(a, b) {
+      return a >= (b - 0.02) && a <= (b + 0.02);
+    }
+
+    function ownsCustomer(customerId) {
+      return isValidId(customerId) &&
+        exists(/databases/$(database)/documents/customers/$(customerId)) &&
+        get(/databases/$(database)/documents/customers/$(customerId)).data.ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create & update)
+    // ------------------------------------------------------------------
+    function isValidSettings(data) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120 &&
+        (!('tagline' in data) || isOptionalString(data.tagline, 180)) &&
+        (!('logoUrl' in data) || isSafeImageUrl(data.logoUrl)) &&
+        (!('email' in data) || isOptionalString(data.email, 160)) &&
+        (!('phone' in data) || isOptionalString(data.phone, 60)) &&
+        (!('address' in data) || isOptionalString(data.address, 300)) &&
+        (!('website' in data) || isOptionalString(data.website, 200)) &&
+        data.currencyCode is string && data.currencyCode.size() == 3 && data.currencyCode.matches('^[A-Z]{3}$') &&
+        data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 6 &&
+        data.primaryColor is string && data.primaryColor.size() == 7 && data.primaryColor.matches('^#[0-9a-fA-F]{6}$') &&
+        data.accentColor is string && data.accentColor.size() == 7 && data.accentColor.matches('^#[0-9a-fA-F]{6}$') &&
+        (!('invoiceFooter' in data) || isOptionalString(data.invoiceFooter, 500)) &&
+        (!('receiptFooter' in data) || isOptionalString(data.receiptFooter, 500)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.customerCode is string && data.customerCode.size() >= 1 && data.customerCode.size() <= 40 &&
+        data.customerCode.matches('^[a-zA-Z0-9_\\- ]+$') &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
+        (!('phone' in data) || isOptionalString(data.phone, 60)) &&
+        (!('address' in data) || isOptionalString(data.address, 400)) &&
+        (!('profileImageUrl' in data) || isSafeImageUrl(data.profileImageUrl)) &&
+        isSafeDate(data.registrationDate) &&
+        (!('notes' in data) || isOptionalString(data.notes, 2000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        isValidId(data.customerId) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160 &&
+        data.type in ['deposit', 'refund', 'adjustment'] &&
+        data.amount is number && data.amount >= -1000000000 && data.amount <= 1000000000 &&
+        (
+          ((data.type == 'deposit' || data.type == 'refund') && data.amount > 0) ||
+          (data.type == 'adjustment' && data.amount != 0)
+        ) &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 60 &&
+        (!('reference' in data) || isOptionalString(data.reference, 120)) &&
+        isSafeDate(data.date) &&
+        (!('notes' in data) || isOptionalString(data.notes, 1000)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOrderStatus(status) {
+      return status in ['Pending', 'Processing', 'Purchased', 'Shipped', 'Delivered', 'Cancelled'];
+    }
+
+    function isValidOrder(data) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 40 &&
+        data.orderNumber.matches('^[a-zA-Z0-9_\\- ]+$') &&
+        isValidId(data.customerId) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160 &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 200 &&
+        (!('productImageUrl' in data) || isSafeImageUrl(data.productImageUrl)) &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
+        data.unitPurchaseCost is number && data.unitPurchaseCost >= 0 && data.unitPurchaseCost <= 1000000000 &&
+        data.unitSellingPrice is number && data.unitSellingPrice >= 0 && data.unitSellingPrice <= 1000000000 &&
+        data.totalPurchaseCost is number && data.totalCustomerCharge is number &&
+        data.profitPerProduct is number && data.totalProfit is number &&
+        approxEqual(data.totalPurchaseCost, data.quantity * data.unitPurchaseCost) &&
+        approxEqual(data.totalCustomerCharge, data.quantity * data.unitSellingPrice) &&
+        approxEqual(data.profitPerProduct, data.unitSellingPrice - data.unitPurchaseCost) &&
+        approxEqual(data.totalProfit, data.totalCustomerCharge - data.totalPurchaseCost) &&
+        isSafeDate(data.shoppingDate) &&
+        isValidOrderStatus(data.status) &&
+        (!('trackingCarrier' in data) || isOptionalString(data.trackingCarrier, 100)) &&
+        (!('trackingNumber' in data) || isOptionalString(data.trackingNumber, 120)) &&
+        (!('trackingUrl' in data) || isSafeHttpUrl(data.trackingUrl)) &&
+        (!('estimatedDelivery' in data) || isOptionalString(data.estimatedDelivery, 20)) &&
+        (!('notes' in data) || isOptionalString(data.notes, 2000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTrackingEvent(data, orderId) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.orderId == orderId &&
+        isValidOrderStatus(data.status) &&
+        data.note is string && data.note.size() >= 1 && data.note.size() <= 500 &&
+        (!('location' in data) || isOptionalString(data.location, 160)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.category in ['Transportation', 'Delivery', 'Packaging', 'Internet', 'Other'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
+        isSafeDate(data.date) &&
+        (!('vendor' in data) || isOptionalString(data.vendor, 120)) &&
+        (!('reference' in data) || isOptionalString(data.reference, 120)) &&
+        (!('notes' in data) || isOptionalString(data.notes, 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 160 &&
+        data.actorEmail == request.auth.token.email &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+        data.entityType in ['customer', 'wallet', 'order', 'tracking', 'expense', 'settings', 'system'] &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /admins/{adminId}
+    // ------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && adminId == request.auth.uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /settings/{ownerId}
+    // ------------------------------------------------------------------
+    match /settings/{ownerId} {
+      allow get: if isOwner() && isValidId(ownerId) && ownerId == request.auth.uid;
+      allow list: if false;
+      allow create: if isOwner() &&
+        isValidId(ownerId) &&
+        ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'businessName', 'currencyCode', 'currencySymbol', 'primaryColor', 'accentColor', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'businessName', 'tagline', 'logoUrl', 'email', 'phone', 'address', 'website', 'currencyCode', 'currencySymbol', 'primaryColor', 'accentColor', 'invoiceFooter', 'receiptFooter', 'updatedAt']) &&
+        isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(ownerId) &&
+        isValidSettings(incoming()) &&
+        ownerId == request.auth.uid &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'tagline', 'logoUrl', 'email', 'phone', 'address', 'website', 'currencyCode', 'currencySymbol', 'primaryColor', 'accentColor', 'invoiceFooter', 'receiptFooter', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /customers/{customerId}
+    // ------------------------------------------------------------------
+    match /customers/{customerId} {
+      allow get: if isOwner() && isValidId(customerId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
+        isValidId(customerId) &&
+        incoming().keys().hasAll(['ownerId', 'customerCode', 'fullName', 'registrationDate', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'customerCode', 'fullName', 'phone', 'address', 'profileImageUrl', 'registrationDate', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidCustomer(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(customerId) &&
+        isValidCustomer(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['customerCode', 'fullName', 'phone', 'address', 'profileImageUrl', 'registrationDate', 'notes', 'updatedAt']);
+      allow delete: if isOwner() && isValidId(customerId) && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // /walletTransactions/{transactionId}
+    // ------------------------------------------------------------------
+    match /walletTransactions/{transactionId} {
+      allow get: if isOwner() && isValidId(transactionId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
+        isValidId(transactionId) &&
+        incoming().keys().hasAll(['ownerId', 'customerId', 'customerName', 'type', 'amount', 'paymentMethod', 'date', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'customerId', 'customerName', 'type', 'amount', 'paymentMethod', 'reference', 'date', 'notes', 'createdAt']) &&
+        isValidWalletTransaction(incoming()) &&
+        incoming().createdAt == request.time &&
+        ownsCustomer(incoming().customerId);
+      allow update: if isOwner() &&
+        isValidId(transactionId) &&
+        isValidWalletTransaction(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'type', 'amount', 'paymentMethod', 'reference', 'date', 'notes']);
+      allow delete: if isOwner() && isValidId(transactionId) && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // /orders/{orderId}
+    // ------------------------------------------------------------------
+    match /orders/{orderId} {
+      allow get: if isOwner() && isValidId(orderId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
+        isValidId(orderId) &&
+        incoming().keys().hasAll(['ownerId', 'orderNumber', 'customerId', 'customerName', 'productName', 'quantity', 'unitPurchaseCost', 'unitSellingPrice', 'totalPurchaseCost', 'totalCustomerCharge', 'profitPerProduct', 'totalProfit', 'shoppingDate', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'orderNumber', 'customerId', 'customerName', 'productName', 'productImageUrl', 'quantity', 'unitPurchaseCost', 'unitSellingPrice', 'totalPurchaseCost', 'totalCustomerCharge', 'profitPerProduct', 'totalProfit', 'shoppingDate', 'status', 'trackingCarrier', 'trackingNumber', 'trackingUrl', 'estimatedDelivery', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidOrder(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        ownsCustomer(incoming().customerId);
+      allow update: if isOwner() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().customerId == existing().customerId || ownsCustomer(incoming().customerId)) &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['orderNumber', 'customerId', 'customerName', 'productName', 'productImageUrl', 'quantity', 'unitPurchaseCost', 'unitSellingPrice', 'totalPurchaseCost', 'totalCustomerCharge', 'profitPerProduct', 'totalProfit', 'shoppingDate', 'status', 'trackingCarrier', 'trackingNumber', 'trackingUrl', 'estimatedDelivery', 'notes', 'updatedAt'])
+          ) ||
+          (
+            !(existing().status in ['Delivered', 'Cancelled']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'trackingCarrier', 'trackingNumber', 'trackingUrl', 'estimatedDelivery', 'notes', 'updatedAt'])
+          )
+        );
+      allow delete: if isOwner() && isValidId(orderId) && existing().ownerId == request.auth.uid;
+
+      // Subcollection: /orders/{orderId}/trackingEvents/{eventId}
+      match /trackingEvents/{eventId} {
+        allow get: if isOwner() &&
+          isValidId(orderId) &&
+          isValidId(eventId) &&
+          existing().ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid;
+        allow list: if isOwner() &&
+          existing().ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid;
+        allow create: if isOwner() &&
+          isValidId(orderId) &&
+          isValidId(eventId) &&
+          incoming().keys().hasAll(['ownerId', 'orderId', 'status', 'note', 'createdAt']) &&
+          incoming().keys().hasOnly(['ownerId', 'orderId', 'status', 'note', 'location', 'createdAt']) &&
+          isValidTrackingEvent(incoming(), orderId) &&
+          incoming().createdAt == request.time &&
+          get(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // /expenses/{expenseId}
+    // ------------------------------------------------------------------
+    match /expenses/{expenseId} {
+      allow get: if isOwner() && isValidId(expenseId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
+        isValidId(expenseId) &&
+        incoming().keys().hasAll(['ownerId', 'category', 'title', 'amount', 'date', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'category', 'title', 'amount', 'date', 'vendor', 'reference', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidExpense(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(expenseId) &&
+        isValidExpense(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'amount', 'date', 'vendor', 'reference', 'notes', 'updatedAt']);
+      allow delete: if isOwner() && isValidId(expenseId) && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // /auditLogs/{logId} (append-only immutable trail)
+    // ------------------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isOwner() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
+        isValidId(logId) &&
+        incoming().keys().hasAll(['ownerId', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        isValidAuditLog(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

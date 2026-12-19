@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Owner branding, contact details, currency, and invoice/receipt configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "logoUrl": { "type": "string", "maxLength": 28000 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 300 },
+        "website": { "type": "string", "maxLength": 200 },
+        "currencyCode": { "type": "string", "minLength": 3, "maxLength": 6, "pattern": "^[A-Z]{3}$" },
+        "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 6 },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accentColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "invoiceFooter": { "type": "string", "maxLength": 500 },
+        "receiptFooter": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessName", "currencyCode", "currencySymbol", "primaryColor", "accentColor", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Registered personal shopping customer account managed by the owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerCode": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\- ]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 400 },
+        "profileImageUrl": { "type": "string", "maxLength": 28000 },
+        "registrationDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerCode", "fullName", "registrationDate", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Manual payment, refund, or balance adjustment recorded for a customer wallet.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "type": { "type": "string", "enum": ["deposit", "refund", "adjustment"] },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "reference": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerId", "customerName", "type", "amount", "paymentMethod", "date", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Personal shopping order purchased by the owner on behalf of a customer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\- ]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "productImageUrl": { "type": "string", "maxLength": 28000 },
+        "quantity": { "type": "number" },
+        "unitPurchaseCost": { "type": "number" },
+        "unitSellingPrice": { "type": "number" },
+        "totalPurchaseCost": { "type": "number" },
+        "totalCustomerCharge": { "type": "number" },
+        "profitPerProduct": { "type": "number" },
+        "totalProfit": { "type": "number" },
+        "shoppingDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["Pending", "Processing", "Purchased", "Shipped", "Delivered", "Cancelled"] },
+        "trackingCarrier": { "type": "string", "maxLength": 100 },
+        "trackingNumber": { "type": "string", "maxLength": 120 },
+        "trackingUrl": { "type": "string", "maxLength": 500 },
+        "estimatedDelivery": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "orderNumber",
+        "customerId",
+        "customerName",
+        "productName",
+        "quantity",
+        "unitPurchaseCost",
+        "unitSellingPrice",
+        "totalPurchaseCost",
+        "totalCustomerCharge",
+        "profitPerProduct",
+        "totalProfit",
+        "shoppingDate",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TrackingEvent": {
+      "title": "TrackingEvent",
+      "description": "Immutable status and shipment tracking event for a shopping order.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Pending", "Processing", "Purchased", "Shipped", "Delivered", "Cancelled"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "location": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orderId", "status", "note", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Business operating expense such as transportation, delivery, packaging, or internet.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["Transportation", "Delivery", "Packaging", "Internet", "Other"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "vendor": { "type": "string", "maxLength": 120 },
+        "reference": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "category", "title", "amount", "date", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail recording every financial and administrative action.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 60 },
+        "entityType": { "type": "string", "enum": ["customer", "wallet", "order", "tracking", "expense", "settings", "system"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "actorEmail", "action", "entityType", "entityId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Trusted owner/admin UID registry."
+    },
+    "/settings/{ownerId}": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Owner branding and invoicing settings."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Private customer directory managed exclusively by the owner."
+    },
+    "/walletTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Manual deposits, refunds, and adjustments per customer wallet."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Personal shopping orders with purchase cost, selling price, profit, and tracking."
+    },
+    "/orders/{orderId}/trackingEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/TrackingEvent" },
+      "description": "Immutable order status and shipment tracking history."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Operating expenses deducted from gross profit to calculate net profit."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail for every owner action."
+    }
+  }
+}

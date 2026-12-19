@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-atelier-bg: #F7F8F7;
+  --color-atelier-surface: #FFFFFF;
+  --color-atelier-surface-muted: #F1F3F1;
+  --color-atelier-border: #E2E6E3;
+  --color-atelier-border-strong: #CBD3CE;
+  --color-atelier-ink: #14201C;
+  --color-atelier-muted: #52615B;
+  --color-atelier-pine: #0E4B3A;
+  --color-atelier-pine-hover: #0A382B;
+  --color-atelier-gold: #A68A4F;
+  --color-atelier-positive: #15803D;
+  --color-atelier-warn: #B45309;
+  --color-atelier-danger: #B91C1C;
+}
+
+:root {
+  color-scheme: light;
+  --brand-primary: #0E4B3A;
+  --brand-accent: #A68A4F;
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-atelier-bg);
+  color: var(--color-atelier-ink);
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth crisp scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD3CE;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9AA7A0;
+}
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #14201C !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
