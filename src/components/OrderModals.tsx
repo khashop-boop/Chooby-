@@ -95,6 +95,7 @@ export function OrderFormModal({
   const [form, setForm] = useState<OrderInput>(() =>
     makeEmptyOrderForm(lockedCustomer || customers[0], orders.length + 1)
   );
+  const [quantityInput, setQuantityInput] = useState('');
   const [purchaseCostInput, setPurchaseCostInput] = useState('');
   const [sellingPriceInput, setSellingPriceInput] = useState('');
   const [saving, setSaving] = useState(false);
@@ -129,6 +130,9 @@ export function OrderFormModal({
         estimatedDelivery: editingOrder.estimatedDelivery || '',
         notes: editingOrder.notes || '',
       });
+      setQuantityInput(
+        editingOrder.quantity === 0 ? '' : String(editingOrder.quantity)
+      );
       setPurchaseCostInput(
         editingOrder.unitPurchaseCost === 0 ? '' : String(editingOrder.unitPurchaseCost)
       );
@@ -137,7 +141,8 @@ export function OrderFormModal({
       );
     } else {
       const target = lockedCustomer || customers[0];
-      setForm(makeEmptyOrderForm(target, orders.length + 1));
+      setForm({ ...makeEmptyOrderForm(target, orders.length + 1), quantity: 0 });
+      setQuantityInput('');
       setPurchaseCostInput('');
       setSellingPriceInput('');
     }
@@ -207,6 +212,11 @@ export function OrderFormModal({
       setFormError('Product image must be a valid HTTPS URL or uploaded image.');
       return;
     }
+    const parsedQty = Number(quantityInput);
+    if (quantityInput.trim() === '' || !Number.isInteger(parsedQty) || parsedQty < 1) {
+      setFormError('Please enter a valid whole number quantity (1 or more).');
+      return;
+    }
     if (purchaseCostInput.trim() === '' || Number.isNaN(Number(purchaseCostInput)) || Number(purchaseCostInput) < 0) {
       setFormError('Please enter a valid purchase cost per unit.');
       return;
@@ -218,6 +228,7 @@ export function OrderFormModal({
 
     const payload: OrderInput = {
       ...form,
+      quantity: parsedQty,
       unitPurchaseCost: Number(purchaseCostInput),
       unitSellingPrice: Number(sellingPriceInput),
       customerName: cust.fullName,
@@ -372,13 +383,18 @@ export function OrderFormModal({
               min="1"
               step="1"
               required
-              value={form.quantity}
-              onChange={(e) =>
+              placeholder="Enter quantity"
+              value={quantityInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setQuantityInput(raw);
+                const parsed = Number(raw);
                 setForm((p) => ({
                   ...p,
-                  quantity: Math.max(1, Number(e.target.value) || 0),
-                }))
-              }
+                  quantity:
+                    raw !== '' && Number.isFinite(parsed) && parsed >= 1 ? parsed : 0,
+                }));
+              }}
               className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
             />
           </div>
