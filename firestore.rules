@@ -332,7 +332,7 @@ service cloud.firestore {
           incoming().keys().hasOnly(['ownerId', 'orderId', 'status', 'note', 'location', 'createdAt']) &&
           isValidTrackingEvent(incoming(), orderId) &&
           incoming().createdAt == request.time &&
-          get(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid;
+          getAfter(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid;
         allow update, delete: if false;
       }
     }

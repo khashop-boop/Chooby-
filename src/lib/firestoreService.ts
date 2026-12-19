@@ -764,7 +764,11 @@ export async function seedSampleData(ownerId: string, actorEmail: string): Promi
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  await batchCustomers.commit();
+  try {
+    await batchCustomers.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'customers');
+  }
 
   const batchRecords = writeBatch(db);
   // 2 deposits (one leaves Amara with credit, one leaves David owing balance for realistic debt demo)
