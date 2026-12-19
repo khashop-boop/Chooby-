@@ -16,7 +16,6 @@ import {
   Palette,
   ReceiptText,
   ShieldCheck,
-  ShoppingBag,
   Users,
   Wallet,
   X,
@@ -24,6 +23,7 @@ import {
 import { AuthGate } from './components/AuthGate';
 import { DocumentModal, type BrandedDocument } from './components/DocumentModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OrderFormModal } from './components/OrderModals';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SafeImage } from './components/SafeImage';
 import {
@@ -40,7 +40,6 @@ import { BrandingPage } from './pages/BrandingPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExpensesPage } from './pages/ExpensesPage';
-import { OrdersPage } from './pages/OrdersPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { WalletsPage } from './pages/WalletsPage';
 import type {
@@ -57,7 +56,6 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] =
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'wallets', label: 'Wallets', icon: Wallet },
-  { id: 'orders', label: 'Orders', icon: ShoppingBag },
   { id: 'expenses', label: 'Expenses', icon: ReceiptText },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'branding', label: 'Branding', icon: Palette },
@@ -68,7 +66,7 @@ const MOBILE_TABS: { id: NavTab; label: string; icon: typeof LayoutDashboard }[]
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { id: 'customers', label: 'Clients', icon: Users },
   { id: 'wallets', label: 'Wallets', icon: Wallet },
-  { id: 'orders', label: 'Orders', icon: ShoppingBag },
+  { id: 'expenses', label: 'Expenses', icon: ReceiptText },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
 ];
 
@@ -91,7 +89,8 @@ function WorkspaceShell({ user }: { user: User }) {
   const [dataLoading, setDataLoading] = useState(true);
 
   const [activeDoc, setActiveDoc] = useState<BrandedDocument | null>(null);
-  const [openOrderModal, setOpenOrderModal] = useState(false);
+  const [globalOrderModalOpen, setGlobalOrderModalOpen] = useState(false);
+  const [selectedCustomerIdForNav, setSelectedCustomerIdForNav] = useState<string | null>(null);
   const [openWalletModal, setOpenWalletModal] = useState(false);
   const [walletPreselectId, setWalletPreselectId] = useState<string | null>(null);
 
@@ -237,8 +236,7 @@ function WorkspaceShell({ user }: { user: User }) {
       notify('Register a customer first before creating an order.', 'error');
       return;
     }
-    setOpenOrderModal(true);
-    navigate('orders');
+    setGlobalOrderModalOpen(true);
   };
 
   const handleQuickRecordPayment = (customerId?: string) => {
@@ -440,6 +438,10 @@ function WorkspaceShell({ user }: { user: User }) {
                   orders={orders}
                   expenses={expenses}
                   onNavigate={navigate}
+                  onOpenCustomer={(id) => {
+                    setSelectedCustomerIdForNav(id);
+                    navigate('customers');
+                  }}
                   onQuickNewOrder={handleQuickNewOrder}
                   onQuickRecordPayment={() => handleQuickRecordPayment()}
                   onSeedSampleData={handleSeedSample}
@@ -453,6 +455,8 @@ function WorkspaceShell({ user }: { user: User }) {
                   customers={customers}
                   transactions={transactions}
                   orders={orders}
+                  initialCustomerId={selectedCustomerIdForNav}
+                  onInitialCustomerConsumed={() => setSelectedCustomerIdForNav(null)}
                   onOpenDocument={setActiveDoc}
                   onQuickPaymentForCustomer={(id) => handleQuickRecordPayment(id)}
                   onNotify={notify}
@@ -469,20 +473,6 @@ function WorkspaceShell({ user }: { user: User }) {
                   preselectedCustomerId={walletPreselectId}
                   autoOpenModal={openWalletModal}
                   onModalConsumed={() => setOpenWalletModal(false)}
-                  onOpenDocument={setActiveDoc}
-                  onNotify={notify}
-                />
-              )}
-              {activeTab === 'orders' && (
-                <OrdersPage
-                  ownerId={ownerId}
-                  actorEmail={actorEmail}
-                  settings={settings}
-                  customers={customers}
-                  transactions={transactions}
-                  orders={orders}
-                  autoOpenModal={openOrderModal}
-                  onModalConsumed={() => setOpenOrderModal(false)}
                   onOpenDocument={setActiveDoc}
                   onNotify={notify}
                 />
@@ -547,6 +537,19 @@ function WorkspaceShell({ user }: { user: User }) {
 
       {/* Branded Invoice / Receipt / Statement Modal */}
       <DocumentModal doc={activeDoc} settings={settings} onClose={() => setActiveDoc(null)} />
+
+      {/* Global Order Modal (triggered from Dashboard + New Order shortcut) */}
+      <OrderFormModal
+        open={globalOrderModalOpen}
+        onClose={() => setGlobalOrderModalOpen(false)}
+        ownerId={ownerId}
+        actorEmail={actorEmail}
+        settings={settings}
+        customers={customers}
+        transactions={transactions}
+        orders={orders}
+        onNotify={notify}
+      />
 
       {/* Toast Notification */}
       {toast && (

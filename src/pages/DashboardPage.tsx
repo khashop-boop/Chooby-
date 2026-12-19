@@ -43,6 +43,7 @@ interface DashboardPageProps {
   orders: Order[];
   expenses: Expense[];
   onNavigate: (tab: NavTab) => void;
+  onOpenCustomer?: (customerId: string) => void;
   onQuickNewOrder: () => void;
   onQuickRecordPayment: () => void;
   onSeedSampleData: () => Promise<void>;
@@ -64,6 +65,7 @@ export function DashboardPage({
   orders,
   expenses,
   onNavigate,
+  onOpenCustomer,
   onQuickNewOrder,
   onQuickRecordPayment,
   onSeedSampleData,
@@ -427,10 +429,10 @@ export function DashboardPage({
               </h2>
               <button
                 type="button"
-                onClick={() => onNavigate('orders')}
+                onClick={() => onNavigate('customers')}
                 className="text-xs font-medium text-[#0E4B3A] hover:underline cursor-pointer"
               >
-                View all
+                Customers
               </button>
             </div>
             <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-sm">
@@ -458,10 +460,10 @@ export function DashboardPage({
           <h2 className="font-display text-2xl font-semibold text-[#14201C]">Recent Orders</h2>
           <button
             type="button"
-            onClick={() => onNavigate('orders')}
+            onClick={() => onNavigate('customers')}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0E4B3A] hover:underline cursor-pointer"
           >
-            <span>Manage orders</span>
+            <span>Open customers</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -487,7 +489,15 @@ export function DashboardPage({
                 </tr>
               ) : (
                 recentOrders.map((order) => (
-                  <tr key={order.id} className="hover:bg-[#F7F8F7]/60 transition-colors">
+                  <tr
+                    key={order.id}
+                    onClick={() =>
+                      onOpenCustomer
+                        ? onOpenCustomer(order.customerId)
+                        : onNavigate('customers')
+                    }
+                    className="hover:bg-[#F7F8F7]/60 transition-colors cursor-pointer"
+                  >
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <SafeImage

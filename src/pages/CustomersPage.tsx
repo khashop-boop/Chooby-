@@ -1,15 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FileText,
   Pencil,
   Plus,
   Search,
+  ShoppingBag,
   Trash2,
+  Truck,
   Upload,
   Wallet,
 } from 'lucide-react';
 import type { BrandedDocument } from '../components/DocumentModal';
 import { Modal } from '../components/Modal';
+import {
+  ORDER_STATUS_STYLE,
+  OrderFormModal,
+  OrderTrackingDrawer,
+} from '../components/OrderModals';
 import { SafeImage } from '../components/SafeImage';
 import {
   buildCustomerStatement,
@@ -20,15 +27,18 @@ import {
 import {
   createCustomer,
   deleteCustomer,
+  deleteOrder,
   updateCustomer,
   type CustomerInput,
 } from '../lib/firestoreService';
 import { compressImageToDataUrl, isValidImageInput, todayISO } from '../lib/validation';
-import type {
-  BusinessSettings,
-  Customer,
-  Order,
-  WalletTransaction,
+import {
+  ORDER_STATUS_LIST,
+  OrderStatus,
+  type BusinessSettings,
+  type Customer,
+  type Order,
+  type WalletTransaction,
 } from '../types/models';
 
 interface CustomersPageProps {
@@ -38,6 +48,8 @@ interface CustomersPageProps {
   customers: Customer[];
   transactions: WalletTransaction[];
   orders: Order[];
+  initialCustomerId?: string | null;
+  onInitialCustomerConsumed?: () => void;
   onOpenDocument: (doc: BrandedDocument) => void;
   onQuickPaymentForCustomer: (customerId: string) => void;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
@@ -64,6 +76,8 @@ export function CustomersPage({
   customers,
   transactions,
   orders,
+  initialCustomerId,
+  onInitialCustomerConsumed,
   onOpenDocument,
   onQuickPaymentForCustomer,
   onNotify,
@@ -78,6 +92,22 @@ export function CustomersPage({
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Customer | null>(null);
+
+  // Per-customer order management state
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [orderTargetCustomer, setOrderTargetCustomer] = useState<Customer | null>(null);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
+  const [confirmDeleteOrder, setConfirmDeleteOrder] = useState<Order | null>(null);
+  const [drawerOrderStatusFilter, setDrawerOrderStatusFilter] = useState<'all' | OrderStatus>('all');
+
+  useEffect(() => {
+    if (initialCustomerId) {
+      setSelectedCustomerId(initialCustomerId);
+      setDrawerOrderStatusFilter('all');
+      onInitialCustomerConsumed?.();
+    }
+  }, [initialCustomerId, onInitialCustomerConsumed]);
 
   const analyticsList = useMemo(
     () => customers.map((c) => computeCustomerAnalytics(c, transactions, orders)),
@@ -104,6 +134,24 @@ export function CustomersPage({
     [analyticsList, selectedCustomerId]
   );
 
+  const selectedCustomerOrders = useMemo(
+    () =>
+      selectedCustomerId
+        ? orders.filter((o) => o.customerId === selectedCustomerId)
+        : [],
+    [orders, selectedCustomerId]
+  );
+
+  const filteredCustomerOrders = useMemo(() => {
+    if (drawerOrderStatusFilter === 'all') return selectedCustomerOrders;
+    return selectedCustomerOrders.filter((o) => o.status === drawerOrderStatusFilter);
+  }, [selectedCustomerOrders, drawerOrderStatusFilter]);
+
+  const trackingOrder = useMemo(
+    () => (trackingOrderId ? orders.find((o) => o.id === trackingOrderId) || null : null),
+    [orders, trackingOrderId]
+  );
+
   const selectedStatement = useMemo(
     () =>
       selectedCustomerId
@@ -111,6 +159,30 @@ export function CustomersPage({
         : [],
     [selectedCustomerId, transactions, orders]
   );
+
+  const openAddOrderForCustomer = (customer: Customer) => {
+    setEditingOrder(null);
+    setOrderTargetCustomer(customer);
+    setOrderModalOpen(true);
+  };
+
+  const openEditOrder = (order: Order, customer: Customer) => {
+    setEditingOrder(order);
+    setOrderTargetCustomer(customer);
+    setOrderModalOpen(true);
+  };
+
+  const handleDeleteOrder = async () => {
+    if (!confirmDeleteOrder) return;
+    try {
+      await deleteOrder(ownerId, actorEmail, confirmDeleteOrder);
+      if (trackingOrderId === confirmDeleteOrder.id) setTrackingOrderId(null);
+      onNotify(`Deleted order ${confirmDeleteOrder.orderNumber}`);
+      setConfirmDeleteOrder(null);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not delete order.', 'error');
+    }
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -194,7 +266,7 @@ export function CustomersPage({
             Customers
           </h1>
           <p className="text-sm text-[#52615B] mt-1">
-            Register client profiles and inspect per-customer revenue, profit, debt, and statements.
+            Click any customer to add orders, update tracking, print invoices, record payments, and review statements.
           </p>
         </div>
         <button
@@ -276,7 +348,10 @@ export function CustomersPage({
                     <tr
                       key={c.id}
                       className="hover:bg-[#F7F8F7]/70 transition-colors cursor-pointer"
-                      onClick={() => setSelectedCustomerId(c.id)}
+                      onClick={() => {
+                        setSelectedCustomerId(c.id);
+                        setDrawerOrderStatusFilter('all');
+                      }}
                     >
                       <td className="px-5 py-3">
                         <div className="flex items-center gap-3 min-w-0">
@@ -329,6 +404,15 @@ export function CustomersPage({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openAddOrderForCustomer(c)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0E4B3A] text-white text-xs font-medium hover:bg-[#0A382B] transition-colors cursor-pointer mr-1"
+                            title={`Add order for ${c.fullName}`}
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Order</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => onQuickPaymentForCustomer(c.id)}
@@ -531,8 +615,16 @@ export function CustomersPage({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => onQuickPaymentForCustomer(selectedAnalytics.customer.id)}
+                  onClick={() => openAddOrderForCustomer(selectedAnalytics.customer)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0E4B3A] text-white text-xs font-medium hover:bg-[#0A382B] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Order</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuickPaymentForCustomer(selectedAnalytics.customer.id)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0E4B3A] bg-white text-xs font-medium text-[#0E4B3A] hover:bg-[#E9EFEA] cursor-pointer"
                 >
                   <Wallet className="w-3.5 h-3.5" />
                   <span>Add Money</span>
@@ -621,6 +713,177 @@ export function CustomersPage({
               </div>
             )}
 
+            {/* Customer Orders Management */}
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <div className="flex items-center gap-2">
+                  <ShoppingBag className="w-4 h-4 text-[#0E4B3A]" />
+                  <h3 className="font-display text-xl font-semibold text-[#14201C]">
+                    Customer Orders ({selectedCustomerOrders.length})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openAddOrderForCustomer(selectedAnalytics.customer)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E4B3A] text-white text-xs font-medium hover:bg-[#0A382B] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Order</span>
+                </button>
+              </div>
+
+              {selectedCustomerOrders.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2">
+                  {(['all', ...ORDER_STATUS_LIST] as ('all' | OrderStatus)[]).map((st) => {
+                    const count =
+                      st === 'all'
+                        ? selectedCustomerOrders.length
+                        : selectedCustomerOrders.filter((o) => o.status === st).length;
+                    const active = drawerOrderStatusFilter === st;
+                    if (st !== 'all' && count === 0 && !active) return null;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setDrawerOrderStatusFilter(st)}
+                        className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0E4B3A] text-white'
+                            : 'bg-[#F1F3F1] text-[#52615B] hover:text-[#14201C]'
+                        }`}
+                      >
+                        {st === 'all' ? 'All' : st} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="border border-[#E2E6E3] rounded-xl overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-[#F7F8F7] border-b border-[#E2E6E3] text-xs font-medium text-[#52615B]">
+                      <th className="text-left px-3.5 py-2.5">Product</th>
+                      <th className="text-left px-3 py-2.5">Date</th>
+                      <th className="text-right px-3 py-2.5">Cost</th>
+                      <th className="text-right px-3 py-2.5">Charge</th>
+                      <th className="text-right px-3 py-2.5">Profit</th>
+                      <th className="text-left px-3 py-2.5">Status</th>
+                      <th className="text-right px-3.5 py-2.5">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E6E3]">
+                    {filteredCustomerOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-[#52615B]">
+                          {selectedCustomerOrders.length === 0
+                            ? `No orders yet for ${selectedAnalytics.customer.fullName}. Click "New Order" above to add one.`
+                            : 'No orders match the selected status filter.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredCustomerOrders.map((order) => (
+                        <tr key={order.id} className="hover:bg-[#F7F8F7]/60 transition-colors">
+                          <td className="px-3.5 py-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <SafeImage
+                                src={order.productImageUrl}
+                                alt={order.productName}
+                                className="w-9 h-9 rounded-md object-cover border border-[#E2E6E3] shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-medium text-[#14201C] truncate max-w-[190px]">
+                                  {order.productName}
+                                </p>
+                                <p className="text-[11px] font-mono text-[#52615B]">
+                                  {order.orderNumber} · Qty {order.quantity}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-xs text-[#52615B] whitespace-nowrap">
+                            {formatDateDisplay(order.shoppingDate)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono-num text-[#52615B] whitespace-nowrap">
+                            {formatMoney(order.totalPurchaseCost, sym)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono-num text-[#14201C] font-medium whitespace-nowrap">
+                            {formatMoney(order.totalCustomerCharge, sym)}
+                          </td>
+                          <td
+                            className={`px-3 py-2.5 text-right font-mono-num font-semibold whitespace-nowrap ${
+                              order.status === OrderStatus.CANCELLED
+                                ? 'text-[#52615B] line-through'
+                                : order.totalProfit < 0
+                                  ? 'text-red-700'
+                                  : 'text-[#15803D]'
+                            }`}
+                          >
+                            {formatMoney(order.totalProfit, sym)}
+                            <p className="text-[10px] font-normal text-[#52615B]">
+                              {formatMoney(order.profitPerProduct, sym)}/unit
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <p className={`text-xs font-semibold ${ORDER_STATUS_STYLE[order.status]}`}>
+                              {order.status}
+                            </p>
+                            {order.trackingNumber && (
+                              <p className="text-[10px] font-mono text-[#52615B] truncate max-w-[110px]">
+                                {order.trackingNumber}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setTrackingOrderId(order.id)}
+                                className="p-1.5 rounded-md text-[#0E4B3A] hover:bg-[#E9EFEA] transition-colors cursor-pointer"
+                                title="Update tracking & status"
+                              >
+                                <Truck className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenDocument({
+                                    kind: 'invoice',
+                                    order,
+                                    customer: selectedAnalytics.customer,
+                                  })
+                                }
+                                className="p-1.5 rounded-md text-[#52615B] hover:bg-[#F1F3F1] hover:text-[#14201C] transition-colors cursor-pointer"
+                                title="Open invoice"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditOrder(order, selectedAnalytics.customer)}
+                                className="p-1.5 rounded-md text-[#52615B] hover:bg-[#F1F3F1] hover:text-[#14201C] transition-colors cursor-pointer"
+                                title="Edit order"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteOrder(order)}
+                                className="p-1.5 rounded-md text-[#52615B] hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer"
+                                title="Delete order"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             {/* Complete Financial Statement */}
             <div>
               <h3 className="font-display text-xl font-semibold text-[#14201C] mb-3">
@@ -705,6 +968,64 @@ export function CustomersPage({
             className="px-4 py-2 rounded-lg bg-red-700 text-white text-sm font-medium hover:bg-red-800 cursor-pointer"
           >
             Delete Customer
+          </button>
+        </div>
+      </Modal>
+
+      {/* Add / Edit Order Modal (Locked to this Customer) */}
+      <OrderFormModal
+        open={orderModalOpen}
+        onClose={() => {
+          setOrderModalOpen(false);
+          setEditingOrder(null);
+        }}
+        ownerId={ownerId}
+        actorEmail={actorEmail}
+        settings={settings}
+        customers={customers}
+        transactions={transactions}
+        orders={orders}
+        lockedCustomer={orderTargetCustomer}
+        editingOrder={editingOrder}
+        onNotify={onNotify}
+      />
+
+      {/* Order Tracking Drawer */}
+      <OrderTrackingDrawer
+        order={trackingOrder}
+        onClose={() => setTrackingOrderId(null)}
+        ownerId={ownerId}
+        actorEmail={actorEmail}
+        onNotify={onNotify}
+      />
+
+      {/* Delete Order Confirmation Modal */}
+      <Modal
+        open={!!confirmDeleteOrder}
+        onClose={() => setConfirmDeleteOrder(null)}
+        title="Delete Order"
+        size="sm"
+      >
+        <p className="text-sm text-[#52615B] leading-relaxed">
+          Delete order{' '}
+          <strong className="font-mono text-[#14201C]">{confirmDeleteOrder?.orderNumber}</strong> (
+          {confirmDeleteOrder?.productName})? The customer&apos;s wallet balance and profit totals
+          will recalculate automatically.
+        </p>
+        <div className="flex items-center justify-end gap-2.5 mt-6">
+          <button
+            type="button"
+            onClick={() => setConfirmDeleteOrder(null)}
+            className="px-4 py-2 rounded-lg border border-[#CBD3CE] text-sm font-medium text-[#14201C] hover:bg-[#F1F3F1] cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDeleteOrder()}
+            className="px-4 py-2 rounded-lg bg-red-700 text-white text-sm font-medium hover:bg-red-800 cursor-pointer"
+          >
+            Delete Order
           </button>
         </div>
       </Modal>

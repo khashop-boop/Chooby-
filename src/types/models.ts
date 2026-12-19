@@ -71,7 +71,6 @@ export type NavTab =
   | 'dashboard'
   | 'customers'
   | 'wallets'
-  | 'orders'
   | 'expenses'
   | 'reports'
   | 'branding'
