@@ -7,7 +7,7 @@ import {
   createWalletTransaction,
   deleteWalletTransaction,
 } from '../lib/firestoreService';
-import { todayISO } from '../lib/validation';
+import { formatAmountInput, parseAmountInput, todayISO } from '../lib/validation';
 import {
   PAYMENT_METHODS,
   WalletTransactionType,
@@ -133,7 +133,7 @@ export function WalletsPage({
       setError('Select a registered customer first.');
       return;
     }
-    const rawNum = Number(amount);
+    const rawNum = parseAmountInput(amount);
     if (!Number.isFinite(rawNum) || rawNum <= 0) {
       setError('Enter a valid positive amount.');
       return;
@@ -434,15 +434,20 @@ export function WalletsPage({
                 Amount ({settings.currencyCode}) *
               </label>
               <input
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
                 required
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => setAmount(formatAmountInput(e.target.value))}
                 className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
-                placeholder="0.00"
+                placeholder="e.g. 1,000 / 5,000,000"
               />
+              {Number.isFinite(parseAmountInput(amount)) && parseAmountInput(amount) > 0 && (
+                <p className="text-[11px] font-mono-num text-[#0E4B3A] mt-1">
+                  = {formatMoney(parseAmountInput(amount), sym)}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-[#52615B] mb-1">Payment Method *</label>

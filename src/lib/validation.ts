@@ -99,6 +99,41 @@ export function generateDocId(prefix: string): string {
 }
 
 /**
+ * Formats a user-typed money string with thousand-separator commas while
+ * keeping optional decimal digits (max 2) intact during typing.
+ */
+export function formatAmountInput(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  if (!cleaned) return '';
+
+  const firstDot = cleaned.indexOf('.');
+  let intPart = firstDot === -1 ? cleaned : cleaned.slice(0, firstDot);
+  const decPart =
+    firstDot === -1
+      ? null
+      : cleaned
+          .slice(firstDot + 1)
+          .replace(/\./g, '')
+          .slice(0, 2);
+
+  intPart = intPart.replace(/^0+(?=\d)/, '');
+  if (!intPart && decPart !== null) intPart = '0';
+
+  const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return decPart !== null ? `${withCommas}.${decPart}` : withCommas;
+}
+
+/**
+ * Parses a comma-formatted money input string into a finite number (NaN if empty/invalid).
+ */
+export function parseAmountInput(raw: string): number {
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (!cleaned) return NaN;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+/**
  * Compresses an uploaded image file on the client into a compact JPEG data URL
  * strictly under 24,000 characters so Firestore documents stay lightweight.
  */
