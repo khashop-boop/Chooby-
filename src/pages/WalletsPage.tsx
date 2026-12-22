@@ -509,11 +509,15 @@ export function WalletsPage({
                 value={amount}
                 onChange={(e) => setAmount(formatAmountInput(e.target.value))}
                 className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
-                placeholder="e.g. 1,000 / 5,000,000"
+                placeholder="e.g. 1,000 · 100,000 · 5,000,000"
               />
-              {Number.isFinite(parseAmountInput(amount)) && parseAmountInput(amount) > 0 && (
+              {Number.isFinite(parseAmountInput(amount)) && parseAmountInput(amount) > 0 ? (
                 <p className="text-[11px] font-mono-num text-[#0E4B3A] mt-1">
                   = {formatMoney(parseAmountInput(amount), sym)}
+                </p>
+              ) : (
+                <p className="text-[11px] text-[#52615B] mt-1">
+                  Commas add automatically: 1,000 · 100,000 · 5,000,000
                 </p>
               )}
             </div>
