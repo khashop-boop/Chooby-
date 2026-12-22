@@ -14,7 +14,9 @@ import {
 } from '../lib/firestoreService';
 import {
   compressImageToDataUrl,
+  formatAmountInput,
   isValidImageInput,
+  parseAmountInput,
   sanitizeHttpUrl,
   todayISO,
 } from '../lib/validation';
@@ -134,10 +136,14 @@ export function OrderFormModal({
         editingOrder.quantity === 0 ? '' : String(editingOrder.quantity)
       );
       setPurchaseCostInput(
-        editingOrder.unitPurchaseCost === 0 ? '' : String(editingOrder.unitPurchaseCost)
+        editingOrder.unitPurchaseCost === 0
+          ? ''
+          : formatAmountInput(String(editingOrder.unitPurchaseCost))
       );
       setSellingPriceInput(
-        editingOrder.unitSellingPrice === 0 ? '' : String(editingOrder.unitSellingPrice)
+        editingOrder.unitSellingPrice === 0
+          ? ''
+          : formatAmountInput(String(editingOrder.unitSellingPrice))
       );
     } else {
       const target = lockedCustomer || customers[0];
@@ -217,11 +223,13 @@ export function OrderFormModal({
       setFormError('Please enter a valid whole number quantity (1 or more).');
       return;
     }
-    if (purchaseCostInput.trim() === '' || Number.isNaN(Number(purchaseCostInput)) || Number(purchaseCostInput) < 0) {
+    const parsedPurchaseCost = parseAmountInput(purchaseCostInput);
+    if (!Number.isFinite(parsedPurchaseCost) || parsedPurchaseCost < 0) {
       setFormError('Please enter a valid purchase cost per unit.');
       return;
     }
-    if (sellingPriceInput.trim() === '' || Number.isNaN(Number(sellingPriceInput)) || Number(sellingPriceInput) < 0) {
+    const parsedSellingPrice = parseAmountInput(sellingPriceInput);
+    if (!Number.isFinite(parsedSellingPrice) || parsedSellingPrice < 0) {
       setFormError('Please enter a valid selling price per unit.');
       return;
     }
@@ -229,8 +237,8 @@ export function OrderFormModal({
     const payload: OrderInput = {
       ...form,
       quantity: parsedQty,
-      unitPurchaseCost: Number(purchaseCostInput),
-      unitSellingPrice: Number(sellingPriceInput),
+      unitPurchaseCost: parsedPurchaseCost,
+      unitSellingPrice: parsedSellingPrice,
       customerName: cust.fullName,
     };
 
@@ -373,8 +381,8 @@ export function OrderFormModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
+        <div className="space-y-4">
+          <div className="sm:max-w-[200px]">
             <label className="block text-xs font-medium text-[#52615B] mb-1">
               Quantity *
             </label>
@@ -398,53 +406,75 @@ export function OrderFormModal({
               className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-[#52615B] mb-1">
-              Actual Purchase Cost / Unit *
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              required
-              placeholder="Enter amount"
-              value={purchaseCostInput}
-              onChange={(e) => {
-                const raw = e.target.value;
-                setPurchaseCostInput(raw);
-                const parsed = Number(raw);
-                setForm((p) => ({
-                  ...p,
-                  unitPurchaseCost:
-                    raw !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
-                }));
-              }}
-              className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#52615B] mb-1">
-              Customer Selling Price / Unit *
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              required
-              placeholder="Enter amount"
-              value={sellingPriceInput}
-              onChange={(e) => {
-                const raw = e.target.value;
-                setSellingPriceInput(raw);
-                const parsed = Number(raw);
-                setForm((p) => ({
-                  ...p,
-                  unitSellingPrice:
-                    raw !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
-                }));
-              }}
-              className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-[#52615B] mb-1">
+                Actual Purchase Cost / Unit *
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                required
+                placeholder="e.g. 1,000 · 100,000 · 5,000,000"
+                value={purchaseCostInput}
+                onChange={(e) => {
+                  const formatted = formatAmountInput(e.target.value);
+                  setPurchaseCostInput(formatted);
+                  const parsed = parseAmountInput(formatted);
+                  setForm((p) => ({
+                    ...p,
+                    unitPurchaseCost:
+                      Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
+                  }));
+                }}
+                className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
+              />
+              {Number.isFinite(parseAmountInput(purchaseCostInput)) &&
+              parseAmountInput(purchaseCostInput) > 0 ? (
+                <p className="text-[11px] font-mono-num text-[#0E4B3A] mt-1">
+                  = {formatMoney(parseAmountInput(purchaseCostInput), sym)}
+                </p>
+              ) : (
+                <p className="text-[11px] text-[#52615B] mt-1">
+                  Commas add automatically: 1,000 · 100,000 · 5,000,000
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#52615B] mb-1">
+                Customer Selling Price / Unit *
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                required
+                placeholder="e.g. 1,000 · 100,000 · 5,000,000"
+                value={sellingPriceInput}
+                onChange={(e) => {
+                  const formatted = formatAmountInput(e.target.value);
+                  setSellingPriceInput(formatted);
+                  const parsed = parseAmountInput(formatted);
+                  setForm((p) => ({
+                    ...p,
+                    unitSellingPrice:
+                      Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
+                  }));
+                }}
+                className="w-full px-3 py-2 text-sm font-mono-num border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
+              />
+              {Number.isFinite(parseAmountInput(sellingPriceInput)) &&
+              parseAmountInput(sellingPriceInput) > 0 ? (
+                <p className="text-[11px] font-mono-num text-[#0E4B3A] mt-1">
+                  = {formatMoney(parseAmountInput(sellingPriceInput), sym)}
+                </p>
+              ) : (
+                <p className="text-[11px] text-[#52615B] mt-1">
+                  Commas add automatically: 1,000 · 100,000 · 5,000,000
+                </p>
+              )}
+            </div>
           </div>
         </div>
 
