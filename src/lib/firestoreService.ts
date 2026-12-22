@@ -15,6 +15,7 @@ import {
   WalletTransactionType,
   type AuditEntityType,
   type BusinessSettings,
+  type Category,
   type Customer,
   type Expense,
   type Order,
@@ -129,9 +130,123 @@ export async function saveBusinessSettings(
 }
 
 // ------------------------------------------------------------------
+// Categories / Folders
+// ------------------------------------------------------------------
+export interface CategoryInput {
+  name: string;
+  description: string;
+  color: string;
+}
+
+export async function createCategory(
+  ownerId: string,
+  actorEmail: string,
+  input: CategoryInput
+): Promise<string> {
+  const id = generateDocId('cat');
+  const name = clampStr(input.name, LIMITS.categoryName);
+  if (!name) throw new Error('Folder name is required.');
+  const color = /^#[0-9a-fA-F]{6}$/.test(input.color) ? input.color : '#0E4B3A';
+
+  const payload = {
+    ownerId,
+    name,
+    description: clampStr(input.description, LIMITS.categoryDescription),
+    color,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'categories', id), payload);
+    appendAudit(
+      batch,
+      ownerId,
+      actorEmail,
+      'CREATE_CATEGORY',
+      'category',
+      id,
+      `Created folder "${name}"`
+    );
+    await batch.commit();
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `categories/${id}`);
+  }
+}
+
+export async function updateCategory(
+  ownerId: string,
+  actorEmail: string,
+  categoryId: string,
+  input: CategoryInput
+): Promise<void> {
+  const name = clampStr(input.name, LIMITS.categoryName);
+  if (!name) throw new Error('Folder name is required.');
+  const color = /^#[0-9a-fA-F]{6}$/.test(input.color) ? input.color : '#0E4B3A';
+
+  const payload = {
+    name,
+    description: clampStr(input.description, LIMITS.categoryDescription),
+    color,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'categories', categoryId), payload);
+    appendAudit(
+      batch,
+      ownerId,
+      actorEmail,
+      'UPDATE_CATEGORY',
+      'category',
+      categoryId,
+      `Updated folder "${name}"`
+    );
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `categories/${categoryId}`);
+  }
+}
+
+export async function deleteCategory(
+  ownerId: string,
+  actorEmail: string,
+  category: Category,
+  assignedCustomers: Customer[]
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'categories', category.id));
+    // Unassign customers cleanly so no customer, wallet, or order records are lost
+    for (const c of assignedCustomers.slice(0, 400)) {
+      batch.update(doc(db, 'customers', c.id), {
+        categoryId: '',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    appendAudit(
+      batch,
+      ownerId,
+      actorEmail,
+      'DELETE_CATEGORY',
+      'category',
+      category.id,
+      `Deleted folder "${category.name}" (${assignedCustomers.length} customer(s) moved to Uncategorized)`
+    );
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `categories/${category.id}`);
+  }
+}
+
+// ------------------------------------------------------------------
 // Customers
 // ------------------------------------------------------------------
 export interface CustomerInput {
+  categoryId?: string;
   customerCode: string;
   fullName: string;
   phone: string;
@@ -150,9 +265,11 @@ export async function createCustomer(
   const fullName = clampStr(input.fullName, LIMITS.fullName);
   if (!fullName) throw new Error('Customer full name is required.');
   const customerCode = cleanCode(input.customerCode, `CLP-${id.slice(-4).toUpperCase()}`);
+  const categoryId = clampStr(input.categoryId, 128).replace(/[^a-zA-Z0-9_-]/g, '');
 
   const payload = {
     ownerId,
+    categoryId,
     customerCode,
     fullName,
     phone: clampStr(input.phone, LIMITS.phone),
@@ -192,8 +309,10 @@ export async function updateCustomer(
   const fullName = clampStr(input.fullName, LIMITS.fullName);
   if (!fullName) throw new Error('Customer full name is required.');
   const customerCode = cleanCode(input.customerCode, `CLP-${customerId.slice(-4).toUpperCase()}`);
+  const categoryId = clampStr(input.categoryId, 128).replace(/[^a-zA-Z0-9_-]/g, '');
 
   const payload = {
+    categoryId,
     customerCode,
     fullName,
     phone: clampStr(input.phone, LIMITS.phone),

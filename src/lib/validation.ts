@@ -28,6 +28,8 @@ export const LIMITS = {
   location: 160,
   trackingNote: 500,
   summary: 500,
+  categoryName: 80,
+  categoryDescription: 300,
 } as const;
 
 export function sanitizeImageUrl(raw: string | undefined | null): string {

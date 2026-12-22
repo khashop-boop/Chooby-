@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
   Pencil,
   Plus,
   Search,
@@ -11,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { BrandedDocument } from '../components/DocumentModal';
+import { FolderModal } from '../components/FolderModal';
 import { Modal } from '../components/Modal';
 import {
   ORDER_STATUS_STYLE,
@@ -20,12 +25,17 @@ import {
 import { SafeImage } from '../components/SafeImage';
 import {
   buildCustomerStatement,
+  computeCategorySummaries,
   computeCustomerAnalytics,
+  formatCompactMoney,
   formatDateDisplay,
   formatMoney,
+  getCustomerFolderKey,
+  UNCATEGORIZED_FOLDER_ID,
 } from '../lib/finance';
 import {
   createCustomer,
+  deleteCategory,
   deleteCustomer,
   deleteOrder,
   updateCustomer,
@@ -36,6 +46,7 @@ import {
   ORDER_STATUS_LIST,
   OrderStatus,
   type BusinessSettings,
+  type Category,
   type Customer,
   type Order,
   type WalletTransaction,
@@ -45,11 +56,14 @@ interface CustomersPageProps {
   ownerId: string;
   actorEmail: string;
   settings: BusinessSettings;
+  categories: Category[];
   customers: Customer[];
   transactions: WalletTransaction[];
   orders: Order[];
   initialCustomerId?: string | null;
   onInitialCustomerConsumed?: () => void;
+  initialFolderId?: string | null;
+  onInitialFolderConsumed?: () => void;
   onOpenDocument: (doc: BrandedDocument) => void;
   onQuickPaymentForCustomer: (customerId: string) => void;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
@@ -57,8 +71,9 @@ interface CustomersPageProps {
 
 type BalanceFilter = 'all' | 'credit' | 'debt' | 'settled';
 
-function emptyForm(nextIndex: number): CustomerInput {
+function emptyForm(nextIndex: number, defaultCategoryId = ''): CustomerInput {
   return {
+    categoryId: defaultCategoryId,
     customerCode: `CLP-C${String(nextIndex).padStart(3, '0')}`,
     fullName: '',
     phone: '',
@@ -73,16 +88,24 @@ export function CustomersPage({
   ownerId,
   actorEmail,
   settings,
+  categories,
   customers,
   transactions,
   orders,
   initialCustomerId,
   onInitialCustomerConsumed,
+  initialFolderId,
+  onInitialFolderConsumed,
   onOpenDocument,
   onQuickPaymentForCustomer,
   onNotify,
 }: CustomersPageProps) {
   const sym = settings.currencySymbol;
+  const [activeFolderId, setActiveFolderId] = useState<string>('all');
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [editingFolder, setEditingFolder] = useState<Category | null>(null);
+  const [confirmDeleteFolder, setConfirmDeleteFolder] = useState<Category | null>(null);
+
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<BalanceFilter>('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -102,12 +125,59 @@ export function CustomersPage({
   const [drawerOrderStatusFilter, setDrawerOrderStatusFilter] = useState<'all' | OrderStatus>('all');
 
   useEffect(() => {
+    if (initialFolderId) {
+      setActiveFolderId(initialFolderId);
+      setSearch('');
+      setFilter('all');
+      onInitialFolderConsumed?.();
+    }
+  }, [initialFolderId, onInitialFolderConsumed]);
+
+  useEffect(() => {
     if (initialCustomerId) {
       setSelectedCustomerId(initialCustomerId);
       setDrawerOrderStatusFilter('all');
       onInitialCustomerConsumed?.();
     }
   }, [initialCustomerId, onInitialCustomerConsumed]);
+
+  const validCategoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+  const categoryById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
+  // If the currently viewed folder was deleted, return to All Folders
+  useEffect(() => {
+    if (
+      activeFolderId !== 'all' &&
+      activeFolderId !== UNCATEGORIZED_FOLDER_ID &&
+      !validCategoryIds.has(activeFolderId)
+    ) {
+      setActiveFolderId('all');
+    }
+  }, [activeFolderId, validCategoryIds]);
+
+  const folderSummaries = useMemo(
+    () => computeCategorySummaries(categories, customers, transactions, orders),
+    [categories, customers, transactions, orders]
+  );
+
+  const activeFolderObj = useMemo(
+    () =>
+      activeFolderId !== 'all' && activeFolderId !== UNCATEGORIZED_FOLDER_ID
+        ? categoryById.get(activeFolderId) || null
+        : null,
+    [activeFolderId, categoryById]
+  );
+
+  const activeFolderSummary = useMemo(
+    () =>
+      activeFolderId === 'all'
+        ? null
+        : folderSummaries.find((s) => s.id === activeFolderId) || null,
+    [activeFolderId, folderSummaries]
+  );
 
   const analyticsList = useMemo(
     () => customers.map((c) => computeCustomerAnalytics(c, transactions, orders)),
@@ -117,17 +187,25 @@ export function CustomersPage({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return analyticsList.filter((item) => {
+      if (activeFolderId !== 'all') {
+        const key = getCustomerFolderKey(item.customer, validCategoryIds);
+        if (key !== activeFolderId) return false;
+      }
       if (filter === 'credit' && item.walletBalance <= 0) return false;
       if (filter === 'debt' && item.walletBalance >= 0) return false;
       if (filter === 'settled' && item.walletBalance !== 0) return false;
       if (!q) return true;
+      const folderName = item.customer.categoryId
+        ? (categoryById.get(item.customer.categoryId)?.name || '').toLowerCase()
+        : '';
       return (
         item.customer.fullName.toLowerCase().includes(q) ||
         item.customer.customerCode.toLowerCase().includes(q) ||
-        (item.customer.phone || '').toLowerCase().includes(q)
+        (item.customer.phone || '').toLowerCase().includes(q) ||
+        folderName.includes(q)
       );
     });
-  }, [analyticsList, search, filter]);
+  }, [analyticsList, activeFolderId, validCategoryIds, categoryById, search, filter]);
 
   const selectedAnalytics = useMemo(
     () => analyticsList.find((a) => a.customer.id === selectedCustomerId) || null,
@@ -186,7 +264,11 @@ export function CustomersPage({
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyForm(customers.length + 1));
+    const defaultCat =
+      activeFolderId !== 'all' && activeFolderId !== UNCATEGORIZED_FOLDER_ID
+        ? activeFolderId
+        : '';
+    setForm(emptyForm(customers.length + 1, defaultCat));
     setFormError(null);
     setModalOpen(true);
   };
@@ -194,6 +276,10 @@ export function CustomersPage({
   const openEdit = (customer: Customer) => {
     setEditing(customer);
     setForm({
+      categoryId:
+        customer.categoryId && validCategoryIds.has(customer.categoryId)
+          ? customer.categoryId
+          : '',
       customerCode: customer.customerCode,
       fullName: customer.fullName,
       phone: customer.phone || '',
@@ -204,6 +290,29 @@ export function CustomersPage({
     });
     setFormError(null);
     setModalOpen(true);
+  };
+
+  const openCreateFolder = () => {
+    setEditingFolder(null);
+    setFolderModalOpen(true);
+  };
+
+  const openEditFolder = (folder: Category) => {
+    setEditingFolder(folder);
+    setFolderModalOpen(true);
+  };
+
+  const handleDeleteFolder = async () => {
+    if (!confirmDeleteFolder) return;
+    try {
+      const assigned = customers.filter((c) => c.categoryId === confirmDeleteFolder.id);
+      await deleteCategory(ownerId, actorEmail, confirmDeleteFolder, assigned);
+      if (activeFolderId === confirmDeleteFolder.id) setActiveFolderId('all');
+      onNotify(`Deleted folder "${confirmDeleteFolder.name}"`);
+      setConfirmDeleteFolder(null);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not delete folder.', 'error');
+    }
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -260,24 +369,241 @@ export function CustomersPage({
 
   return (
     <div className="space-y-6">
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#14201C] tracking-tight">
-            Customers
-          </h1>
+        <div className="min-w-0">
+          {activeFolderId !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setActiveFolderId('all')}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0E4B3A] hover:underline mb-2 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>All Folders</span>
+            </button>
+          )}
+          <div className="flex items-center gap-3 min-w-0">
+            {activeFolderId !== 'all' && (
+              <span
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-white shrink-0"
+                style={{ backgroundColor: activeFolderObj?.color || '#64748B' }}
+              >
+                <FolderOpen className="w-5 h-5" />
+              </span>
+            )}
+            <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#14201C] tracking-tight truncate">
+              {activeFolderId === 'all'
+                ? 'Customers & Folders'
+                : activeFolderObj?.name || 'Uncategorized'}
+            </h1>
+          </div>
           <p className="text-sm text-[#52615B] mt-1">
-            Click any customer to add orders, update tracking, print invoices, record payments, and review statements.
+            {activeFolderId === 'all'
+              ? 'Organize clients into category folders (like Furniture, Fabrics, or Perfumes) to manage each group’s money, orders, and profit.'
+              : activeFolderObj?.description ||
+                (activeFolderId === UNCATEGORIZED_FOLDER_ID
+                  ? 'Customers not yet assigned to a folder. Click Edit on any customer to move them into one.'
+                  : 'Add customers, record payments, and manage orders inside this folder.')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0E4B3A] text-white text-sm font-medium hover:bg-[#0A382B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Customer</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {activeFolderId === 'all' ? (
+            <button
+              type="button"
+              onClick={openCreateFolder}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#CBD3CE] bg-white text-sm font-medium text-[#14201C] hover:bg-[#F1F3F1] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <FolderPlus className="w-4 h-4 text-[#0E4B3A]" />
+              <span>New Folder</span>
+            </button>
+          ) : (
+            activeFolderObj && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openEditFolder(activeFolderObj)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD3CE] bg-white text-xs font-medium text-[#14201C] hover:bg-[#F1F3F1] cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Folder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteFolder(activeFolderObj)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD3CE] bg-white text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              </>
+            )
+          )}
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0E4B3A] text-white text-sm font-medium hover:bg-[#0A382B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>
+              {activeFolderObj ? `Add to ${activeFolderObj.name}` : 'Add Customer'}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {/* Category Folders Grid (Top-level view) */}
+      {activeFolderId === 'all' && (
+        <div className="space-y-3">
+          {folderSummaries.length === 0 ? (
+            <div className="bg-white border border-dashed border-[#CBD3CE] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Folder className="w-5 h-5 text-[#0E4B3A] mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-sm font-medium text-[#14201C]">
+                    Create folders to separate your shopping niches
+                  </p>
+                  <p className="text-xs text-[#52615B] mt-0.5">
+                    For example: <strong>Furniture</strong>, <strong>Clothing & Fabrics</strong>, or{' '}
+                    <strong>Perfumes</strong> — track each folder&apos;s customers, wallet money, and profit separately.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={openCreateFolder}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0E4B3A] text-white text-xs font-medium hover:bg-[#0A382B] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Create First Folder</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+              {folderSummaries.map((folder) => {
+                const rawCat = folder.isUncategorized ? null : categoryById.get(folder.id) || null;
+                return (
+                  <div
+                    key={folder.id}
+                    onClick={() => setActiveFolderId(folder.id)}
+                    className="group bg-white border border-[#E2E6E3] hover:border-[#0E4B3A] rounded-xl p-4 transition-colors cursor-pointer flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0"
+                          style={{ backgroundColor: folder.color }}
+                        >
+                          <Folder className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-[#14201C] truncate">
+                            {folder.name}
+                          </h3>
+                          <p className="text-[11px] text-[#52615B]">
+                            {folder.customerCount} customer{folder.customerCount === 1 ? '' : 's'} ·{' '}
+                            {folder.activeOrders} order{folder.activeOrders === 1 ? '' : 's'}
+                          </p>
+                        </div>
+                      </div>
+                      {rawCat && (
+                        <div
+                          className="inline-flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openEditFolder(rawCat)}
+                            className="p-1 rounded text-[#52615B] hover:bg-[#F1F3F1] hover:text-[#14201C] cursor-pointer"
+                            title="Edit folder"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteFolder(rawCat)}
+                            className="p-1 rounded text-[#52615B] hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                            title="Delete folder"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-3 border-t border-[#F1F3F1] text-xs">
+                      <div>
+                        <p className="text-[10px] text-[#52615B]">Money Received</p>
+                        <p className="font-mono-num font-semibold text-[#14201C]">
+                          {formatCompactMoney(folder.totalMoneyReceived, sym)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] text-[#52615B]">Profit Earned</p>
+                        <p className="font-mono-num font-semibold text-[#15803D]">
+                          {formatCompactMoney(folder.totalGrossProfit, sym)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Active Folder Summary Strip */}
+      {activeFolderSummary && (
+        <div className="bg-white border border-[#E2E6E3] rounded-xl grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E6E3]">
+          <div className="p-3.5">
+            <p className="text-[11px] text-[#52615B]">Customers</p>
+            <p className="font-mono-num text-base font-semibold text-[#14201C] mt-0.5">
+              {activeFolderSummary.customerCount}
+            </p>
+          </div>
+          <div className="p-3.5">
+            <p className="text-[11px] text-[#52615B]">Money Received</p>
+            <p className="font-mono-num text-base font-semibold text-[#14201C] mt-0.5">
+              {formatMoney(activeFolderSummary.totalMoneyReceived, sym)}
+            </p>
+          </div>
+          <div className="p-3.5">
+            <p className="text-[11px] text-[#52615B]">Charges</p>
+            <p className="font-mono-num text-base font-semibold text-[#14201C] mt-0.5">
+              {formatMoney(activeFolderSummary.totalCustomerCharges, sym)}
+            </p>
+          </div>
+          <div className="p-3.5">
+            <p className="text-[11px] text-[#52615B]">Purchase Costs</p>
+            <p className="font-mono-num text-base font-semibold text-[#52615B] mt-0.5">
+              {formatMoney(activeFolderSummary.totalActualPurchaseCosts, sym)}
+            </p>
+          </div>
+          <div className="p-3.5">
+            <p className="text-[11px] text-[#52615B]">Profit Earned</p>
+            <p className="font-mono-num text-base font-semibold text-[#15803D] mt-0.5">
+              {formatMoney(activeFolderSummary.totalGrossProfit, sym)}
+            </p>
+          </div>
+          <div className="p-3.5">
+            <p className="text-[11px] text-[#52615B]">Available Bal.</p>
+            <p className="font-mono-num text-base font-semibold text-[#0E4B3A] mt-0.5">
+              {formatMoney(activeFolderSummary.availableBalances, sym)}
+            </p>
+          </div>
+          <div className="p-3.5">
+            <p className="text-[11px] text-[#52615B]">Debt Owing</p>
+            <p
+              className={`font-mono-num text-base font-semibold mt-0.5 ${
+                activeFolderSummary.outstandingDebts > 0 ? 'text-red-700' : 'text-[#52615B]'
+              }`}
+            >
+              {formatMoney(activeFolderSummary.outstandingDebts, sym)}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Filters Toolbar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -368,6 +694,15 @@ export function CustomersPage({
                               <span className="font-mono">{c.customerCode}</span>
                               {c.phone ? ` · ${c.phone}` : ''}
                             </p>
+                            {activeFolderId === 'all' && c.categoryId && categoryById.get(c.categoryId) && (
+                              <p className="inline-flex items-center gap-1.5 text-[11px] text-[#52615B] mt-0.5">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: categoryById.get(c.categoryId)!.color }}
+                                />
+                                <span className="truncate">{categoryById.get(c.categoryId)!.name}</span>
+                              </p>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -541,6 +876,24 @@ export function CustomersPage({
           </div>
 
           <div>
+            <label className="block text-xs font-medium text-[#52615B] mb-1">
+              Folder / Category
+            </label>
+            <select
+              value={form.categoryId || ''}
+              onChange={(e) => setForm((p) => ({ ...p, categoryId: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-[#E2E6E3] rounded-lg bg-white focus:outline-none focus:border-[#0E4B3A]"
+            >
+              <option value="">Uncategorized (No folder)</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label className="block text-xs font-medium text-[#52615B] mb-1">Address</label>
             <input
               type="text"
@@ -588,7 +941,12 @@ export function CustomersPage({
         title={selectedAnalytics?.customer.fullName || ''}
         subtitle={
           selectedAnalytics
-            ? `${selectedAnalytics.customer.customerCode} · Registered ${formatDateDisplay(selectedAnalytics.customer.registrationDate)}`
+            ? `${selectedAnalytics.customer.customerCode}${
+                selectedAnalytics.customer.categoryId &&
+                categoryById.get(selectedAnalytics.customer.categoryId)
+                  ? ` · ${categoryById.get(selectedAnalytics.customer.categoryId)!.name}`
+                  : ''
+              } · Registered ${formatDateDisplay(selectedAnalytics.customer.registrationDate)}`
             : ''
         }
         size="xl"
@@ -1026,6 +1384,52 @@ export function CustomersPage({
             className="px-4 py-2 rounded-lg bg-red-700 text-white text-sm font-medium hover:bg-red-800 cursor-pointer"
           >
             Delete Order
+          </button>
+        </div>
+      </Modal>
+
+      {/* Create / Edit Folder Modal */}
+      <FolderModal
+        open={folderModalOpen}
+        onClose={() => {
+          setFolderModalOpen(false);
+          setEditingFolder(null);
+        }}
+        ownerId={ownerId}
+        actorEmail={actorEmail}
+        editingCategory={editingFolder}
+        onCreated={(newId) => setActiveFolderId(newId)}
+        onNotify={onNotify}
+      />
+
+      {/* Delete Folder Confirmation Modal */}
+      <Modal
+        open={!!confirmDeleteFolder}
+        onClose={() => setConfirmDeleteFolder(null)}
+        title="Delete Folder"
+        size="sm"
+      >
+        <p className="text-sm text-[#52615B] leading-relaxed">
+          Delete the folder{' '}
+          <strong className="text-[#14201C]">{confirmDeleteFolder?.name}</strong>? Any customers
+          inside it will <strong className="text-[#14201C]">not</strong> be deleted — they will
+          move safely to <strong>Uncategorized</strong> with all their orders and wallet balances
+          intact.
+        </p>
+        <div className="flex items-center justify-end gap-2.5 mt-6">
+          <button
+            type="button"
+            onClick={() => setConfirmDeleteFolder(null)}
+            className="px-4 py-2 rounded-lg border border-[#CBD3CE] text-sm font-medium text-[#14201C] hover:bg-[#F1F3F1] cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDeleteFolder()}
+            className="px-4 py-2 rounded-lg bg-red-700 text-white text-sm font-medium hover:bg-red-800 cursor-pointer"
+          >
+            Delete Folder
           </button>
         </div>
       </Modal>

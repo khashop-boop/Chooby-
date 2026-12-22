@@ -96,9 +96,31 @@ export interface BusinessSettings {
   updatedAt?: Timestamp | Date | null;
 }
 
+export const FOLDER_COLORS: { hex: string; label: string }[] = [
+  { hex: '#0E4B3A', label: 'Pine' },
+  { hex: '#A68A4F', label: 'Gold' },
+  { hex: '#1D4ED8', label: 'Cobalt' },
+  { hex: '#7C3AED', label: 'Plum' },
+  { hex: '#B45309', label: 'Amber' },
+  { hex: '#BE123C', label: 'Rose' },
+  { hex: '#0F766E', label: 'Teal' },
+  { hex: '#334155', label: 'Slate' },
+];
+
+export interface Category {
+  id: string;
+  ownerId: string;
+  name: string;
+  description?: string;
+  color: string; // #RRGGBB
+  createdAt?: Timestamp | Date | null;
+  updatedAt?: Timestamp | Date | null;
+}
+
 export interface Customer {
   id: string;
   ownerId: string;
+  categoryId?: string;
   customerCode: string;
   fullName: string;
   phone?: string;
@@ -175,6 +197,7 @@ export interface Expense {
 }
 
 export type AuditEntityType =
+  | 'category'
   | 'customer'
   | 'wallet'
   | 'order'
@@ -235,4 +258,23 @@ export interface StatementEntry {
   debit: number; // Deducts from customer wallet (order selling price or negative adjustment)
   runningBalance: number;
   status?: OrderStatus;
+}
+
+export interface CategorySummary {
+  id: string; // category.id or '__uncategorized__'
+  name: string;
+  description?: string;
+  color: string;
+  isUncategorized: boolean;
+  customerCount: number;
+  activeOrders: number;
+  pendingOrders: number;
+  completedOrders: number;
+  totalMoneyReceived: number;
+  totalCustomerCharges: number;
+  totalActualPurchaseCosts: number;
+  totalGrossProfit: number;
+  availableBalances: number;
+  outstandingDebts: number;
+  netWalletPosition: number;
 }

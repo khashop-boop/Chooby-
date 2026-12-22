@@ -99,9 +99,20 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCategory(data) {
+      return data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        (!('description' in data) || isOptionalString(data.description, 300)) &&
+        data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidCustomer(data) {
       return data.ownerId == request.auth.uid &&
         isValidId(data.ownerId) &&
+        (!('categoryId' in data) || (data.categoryId is string && (data.categoryId == '' || isValidId(data.categoryId)))) &&
         data.customerCode is string && data.customerCode.size() >= 1 && data.customerCode.size() <= 40 &&
         data.customerCode.matches('^[a-zA-Z0-9_\\- ]+$') &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
@@ -195,7 +206,7 @@ service cloud.firestore {
         data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 160 &&
         data.actorEmail == request.auth.token.email &&
         data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
-        data.entityType in ['customer', 'wallet', 'order', 'tracking', 'expense', 'settings', 'system'] &&
+        data.entityType in ['category', 'customer', 'wallet', 'order', 'tracking', 'expense', 'settings', 'system'] &&
         data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
         data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
         data.createdAt is timestamp;
@@ -234,6 +245,30 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // /categories/{categoryId}
+    // ------------------------------------------------------------------
+    match /categories/{categoryId} {
+      allow get: if isOwner() && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
+        isValidId(categoryId) &&
+        incoming().keys().hasAll(['ownerId', 'name', 'color', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'name', 'description', 'color', 'createdAt', 'updatedAt']) &&
+        isValidCategory(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'color', 'updatedAt']);
+      allow delete: if isOwner() && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
     // /customers/{customerId}
     // ------------------------------------------------------------------
     match /customers/{customerId} {
@@ -242,7 +277,7 @@ service cloud.firestore {
       allow create: if isOwner() &&
         isValidId(customerId) &&
         incoming().keys().hasAll(['ownerId', 'customerCode', 'fullName', 'registrationDate', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['ownerId', 'customerCode', 'fullName', 'phone', 'address', 'profileImageUrl', 'registrationDate', 'notes', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'categoryId', 'customerCode', 'fullName', 'phone', 'address', 'profileImageUrl', 'registrationDate', 'notes', 'createdAt', 'updatedAt']) &&
         isValidCustomer(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -253,7 +288,7 @@ service cloud.firestore {
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['customerCode', 'fullName', 'phone', 'address', 'profileImageUrl', 'registrationDate', 'notes', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'customerCode', 'fullName', 'phone', 'address', 'profileImageUrl', 'registrationDate', 'notes', 'updatedAt']);
       allow delete: if isOwner() && isValidId(customerId) && existing().ownerId == request.auth.uid;
     }
 

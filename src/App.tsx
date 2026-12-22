@@ -45,6 +45,7 @@ import { WalletsPage } from './pages/WalletsPage';
 import type {
   AuditLog,
   BusinessSettings,
+  Category,
   Customer,
   Expense,
   NavTab,
@@ -81,6 +82,7 @@ function WorkspaceShell({ user }: { user: User }) {
     getDefaultSettings(ownerId, actorEmail)
   );
   const [hasSettingsDoc, setHasSettingsDoc] = useState(false);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -91,6 +93,7 @@ function WorkspaceShell({ user }: { user: User }) {
   const [activeDoc, setActiveDoc] = useState<BrandedDocument | null>(null);
   const [globalOrderModalOpen, setGlobalOrderModalOpen] = useState(false);
   const [selectedCustomerIdForNav, setSelectedCustomerIdForNav] = useState<string | null>(null);
+  const [selectedFolderIdForNav, setSelectedFolderIdForNav] = useState<string | null>(null);
   const [openWalletModal, setOpenWalletModal] = useState(false);
   const [walletPreselectId, setWalletPreselectId] = useState<string | null>(null);
 
@@ -123,6 +126,20 @@ function WorkspaceShell({ user }: { user: User }) {
         }
       },
       (err) => handleFirestoreError(err, OperationType.GET, `settings/${ownerId}`)
+    );
+
+    const unsubCategories = onSnapshot(
+      query(
+        collection(db, 'categories'),
+        where('ownerId', '==', ownerId),
+        limit(100)
+      ),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }));
+        list.sort((a, b) => a.name.localeCompare(b.name));
+        setCategories(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'categories')
     );
 
     const unsubCustomers = onSnapshot(
@@ -211,6 +228,7 @@ function WorkspaceShell({ user }: { user: User }) {
 
     return () => {
       unsubSettings();
+      unsubCategories();
       unsubCustomers();
       unsubTx();
       unsubOrders();
@@ -433,6 +451,7 @@ function WorkspaceShell({ user }: { user: User }) {
               {activeTab === 'dashboard' && (
                 <DashboardPage
                   settings={settings}
+                  categories={categories}
                   customers={customers}
                   transactions={transactions}
                   orders={orders}
@@ -440,6 +459,10 @@ function WorkspaceShell({ user }: { user: User }) {
                   onNavigate={navigate}
                   onOpenCustomer={(id) => {
                     setSelectedCustomerIdForNav(id);
+                    navigate('customers');
+                  }}
+                  onOpenFolder={(folderId) => {
+                    setSelectedFolderIdForNav(folderId);
                     navigate('customers');
                   }}
                   onQuickNewOrder={handleQuickNewOrder}
@@ -452,9 +475,12 @@ function WorkspaceShell({ user }: { user: User }) {
                   ownerId={ownerId}
                   actorEmail={actorEmail}
                   settings={settings}
+                  categories={categories}
                   customers={customers}
                   transactions={transactions}
                   orders={orders}
+                  initialFolderId={selectedFolderIdForNav}
+                  onInitialFolderConsumed={() => setSelectedFolderIdForNav(null)}
                   initialCustomerId={selectedCustomerIdForNav}
                   onInitialCustomerConsumed={() => setSelectedCustomerIdForNav(null)}
                   onOpenDocument={setActiveDoc}
@@ -467,6 +493,7 @@ function WorkspaceShell({ user }: { user: User }) {
                   ownerId={ownerId}
                   actorEmail={actorEmail}
                   settings={settings}
+                  categories={categories}
                   customers={customers}
                   transactions={transactions}
                   orders={orders}
@@ -489,6 +516,7 @@ function WorkspaceShell({ user }: { user: User }) {
               {activeTab === 'reports' && (
                 <ReportsPage
                   settings={settings}
+                  categories={categories}
                   customers={customers}
                   transactions={transactions}
                   orders={orders}

@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import type {
   BusinessSettings,
+  CategorySummary,
   Customer,
   CustomerAnalytics,
   DashboardSummary,
@@ -30,12 +31,14 @@ function pdfCurrency(amount: number, symbol: string, fallbackCode = 'NGN'): stri
 export function exportBusinessReportPdf(params: {
   settings: BusinessSettings;
   periodLabel: string;
+  folderLabel?: string;
   summary: DashboardSummary;
+  categoryRows?: CategorySummary[];
   customerRows: CustomerAnalytics[];
   orders: Order[];
   expenses: Expense[];
 }) {
-  const { settings, periodLabel, summary, customerRows, orders, expenses } = params;
+  const { settings, periodLabel, folderLabel, summary, categoryRows, customerRows, orders, expenses } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const primary = hexToRgb(settings.primaryColor);
   const sym = settings.currencySymbol;
@@ -50,7 +53,7 @@ export function exportBusinessReportPdf(params: {
   doc.text(settings.businessName, 40, 38);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
-  doc.text(`Business Performance Report · ${periodLabel}`, 40, 56);
+  doc.text(`Business Performance Report · ${periodLabel}${folderLabel ? ` · ${folderLabel}` : ''}`, 40, 56);
   doc.text(`Currency: ${code}  ·  Generated ${new Date().toLocaleDateString('en-US')}`, 40, 72);
 
   doc.setTextColor(20, 32, 28);
@@ -76,6 +79,36 @@ export function exportBusinessReportPdf(params: {
 
   let y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 280;
   y += 24;
+
+  if (categoryRows && categoryRows.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text('Performance by Folder / Category', 40, y);
+
+    autoTable(doc, {
+      startY: y + 10,
+      theme: 'grid',
+      headStyles: { fillColor: primary, textColor: 255, fontSize: 8.5 },
+      styles: { fontSize: 8, cellPadding: 5 },
+      head: [['Folder', 'Clients', 'Orders', 'Received', 'Charges', 'Costs', 'Profit', 'Debt']],
+      body: categoryRows.map((cat) => [
+        cat.name,
+        String(cat.customerCount),
+        String(cat.activeOrders),
+        pdfCurrency(cat.totalMoneyReceived, sym),
+        pdfCurrency(cat.totalCustomerCharges, sym),
+        pdfCurrency(cat.totalActualPurchaseCosts, sym),
+        pdfCurrency(cat.totalGrossProfit, sym),
+        pdfCurrency(cat.outstandingDebts, sym),
+      ]),
+    });
+
+    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 80) + 24;
+    if (y > 680) {
+      doc.addPage();
+      y = 48;
+    }
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
@@ -157,18 +190,21 @@ export function exportBusinessReportPdf(params: {
 export function exportBusinessReportExcel(params: {
   settings: BusinessSettings;
   periodLabel: string;
+  folderLabel?: string;
   summary: DashboardSummary;
+  categoryRows?: CategorySummary[];
   customerRows: CustomerAnalytics[];
   orders: Order[];
   transactions: WalletTransaction[];
   expenses: Expense[];
 }) {
-  const { settings, periodLabel, summary, customerRows, orders, transactions, expenses } = params;
+  const { settings, periodLabel, folderLabel, summary, categoryRows, customerRows, orders, transactions, expenses } = params;
   const wb = XLSX.utils.book_new();
 
   const summarySheet = XLSX.utils.json_to_sheet([
     { Metric: 'Business Name', Value: settings.businessName },
     { Metric: 'Report Period', Value: periodLabel },
+    { Metric: 'Folder Filter', Value: folderLabel || 'All Folders' },
     { Metric: 'Currency', Value: settings.currencyCode },
     { Metric: 'Total Customers', Value: summary.totalCustomers },
     { Metric: 'Total Money Received', Value: summary.totalMoneyReceived },
@@ -183,6 +219,23 @@ export function exportBusinessReportExcel(params: {
     { Metric: 'Completed Orders', Value: summary.completedOrders },
   ]);
   XLSX.utils.book_append_sheet(wb, summarySheet, 'Summary');
+
+  if (categoryRows && categoryRows.length > 0) {
+    const folderSheet = XLSX.utils.json_to_sheet(
+      categoryRows.map((cat) => ({
+        Folder: cat.name,
+        Customers: cat.customerCount,
+        'Active Orders': cat.activeOrders,
+        'Money Received': cat.totalMoneyReceived,
+        'Total Charges': cat.totalCustomerCharges,
+        'Purchase Costs': cat.totalActualPurchaseCosts,
+        'Gross Profit': cat.totalGrossProfit,
+        'Available Balances': cat.availableBalances,
+        'Outstanding Debts': cat.outstandingDebts,
+      }))
+    );
+    XLSX.utils.book_append_sheet(wb, folderSheet, 'Folders');
+  }
 
   const custSheet = XLSX.utils.json_to_sheet(
     customerRows.map((c) => ({

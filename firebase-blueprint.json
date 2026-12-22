@@ -23,12 +23,27 @@
       },
       "required": ["ownerId", "businessName", "currencyCode", "currencySymbol", "primaryColor", "accentColor", "updatedAt"]
     },
+    "Category": {
+      "title": "Category",
+      "description": "Business folder/category used by the owner to group customers and track money and profit per niche.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "color", "createdAt", "updatedAt"]
+    },
     "Customer": {
       "title": "Customer",
       "description": "Registered personal shopping customer account managed by the owner.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "customerCode": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\- ]+$" },
         "fullName": { "type": "string", "minLength": 1, "maxLength": 160 },
         "phone": { "type": "string", "maxLength": 60 },
@@ -146,7 +161,7 @@
         "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorEmail": { "type": "string", "maxLength": 160 },
         "action": { "type": "string", "maxLength": 60 },
-        "entityType": { "type": "string", "enum": ["customer", "wallet", "order", "tracking", "expense", "settings", "system"] },
+        "entityType": { "type": "string", "enum": ["category", "customer", "wallet", "order", "tracking", "expense", "settings", "system"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "summary": { "type": "string", "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -162,6 +177,10 @@
     "/settings/{ownerId}": {
       "schema": { "$ref": "#/entities/BusinessSettings" },
       "description": "Owner branding and invoicing settings."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Owner-defined folders/categories grouping customers and their finances."
     },
     "/customers/{customerId}": {
       "schema": { "$ref": "#/entities/Customer" },

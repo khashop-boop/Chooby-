@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Database,
+  Folder,
   Plus,
   ShoppingBag,
   Users,
@@ -18,16 +19,20 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  computeCategorySummaries,
   computeCustomerAnalytics,
   computeDashboardSummary,
   formatCompactMoney,
   formatDateDisplay,
   formatMoney,
+  getCustomerFolderKey,
+  UNCATEGORIZED_FOLDER_ID,
 } from '../lib/finance';
 import {
   ORDER_STATUS_LIST,
   OrderStatus,
   type BusinessSettings,
+  type Category,
   type Customer,
   type Expense,
   type NavTab,
@@ -38,12 +43,14 @@ import { SafeImage } from '../components/SafeImage';
 
 interface DashboardPageProps {
   settings: BusinessSettings;
+  categories: Category[];
   customers: Customer[];
   transactions: WalletTransaction[];
   orders: Order[];
   expenses: Expense[];
   onNavigate: (tab: NavTab) => void;
   onOpenCustomer?: (customerId: string) => void;
+  onOpenFolder?: (folderId: string) => void;
   onQuickNewOrder: () => void;
   onQuickRecordPayment: () => void;
   onSeedSampleData: () => Promise<void>;
@@ -60,30 +67,68 @@ const STATUS_TEXT_COLORS: Record<OrderStatus, string> = {
 
 export function DashboardPage({
   settings,
+  categories,
   customers,
   transactions,
   orders,
   expenses,
   onNavigate,
   onOpenCustomer,
+  onOpenFolder,
   onQuickNewOrder,
   onQuickRecordPayment,
   onSeedSampleData,
 }: DashboardPageProps) {
   const [seeding, setSeeding] = useState(false);
+  const [folderFilter, setFolderFilter] = useState<string>('all');
   const sym = settings.currencySymbol;
 
+  const validCategoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+
+  const folderSummaries = useMemo(
+    () => computeCategorySummaries(categories, customers, transactions, orders),
+    [categories, customers, transactions, orders]
+  );
+
+  const isFilteredByFolder = folderFilter !== 'all';
+
+  const scopedCustomers = useMemo(() => {
+    if (!isFilteredByFolder) return customers;
+    return customers.filter((c) => getCustomerFolderKey(c, validCategoryIds) === folderFilter);
+  }, [customers, isFilteredByFolder, folderFilter, validCategoryIds]);
+
+  const scopedCustomerIds = useMemo(
+    () => new Set(scopedCustomers.map((c) => c.id)),
+    [scopedCustomers]
+  );
+
+  const scopedTransactions = useMemo(() => {
+    if (!isFilteredByFolder) return transactions;
+    return transactions.filter((t) => scopedCustomerIds.has(t.customerId));
+  }, [transactions, isFilteredByFolder, scopedCustomerIds]);
+
+  const scopedOrders = useMemo(() => {
+    if (!isFilteredByFolder) return orders;
+    return orders.filter((o) => scopedCustomerIds.has(o.customerId));
+  }, [orders, isFilteredByFolder, scopedCustomerIds]);
+
+  // Business operating expenses are shared globally (not tied to a single folder)
+  const scopedExpenses = useMemo(
+    () => (isFilteredByFolder ? [] : expenses),
+    [expenses, isFilteredByFolder]
+  );
+
   const summary = useMemo(
-    () => computeDashboardSummary(customers, transactions, orders, expenses),
-    [customers, transactions, orders, expenses]
+    () => computeDashboardSummary(scopedCustomers, scopedTransactions, scopedOrders, scopedExpenses),
+    [scopedCustomers, scopedTransactions, scopedOrders, scopedExpenses]
   );
 
   const customerAnalytics = useMemo(
     () =>
-      customers
-        .map((c) => computeCustomerAnalytics(c, transactions, orders))
+      scopedCustomers
+        .map((c) => computeCustomerAnalytics(c, scopedTransactions, scopedOrders))
         .sort((a, b) => a.walletBalance - b.walletBalance),
-    [customers, transactions, orders]
+    [scopedCustomers, scopedTransactions, scopedOrders]
   );
 
   const debtors = useMemo(
@@ -91,16 +136,16 @@ export function DashboardPage({
     [customerAnalytics]
   );
 
-  const recentOrders = useMemo(() => orders.slice(0, 6), [orders]);
+  const recentOrders = useMemo(() => scopedOrders.slice(0, 6), [scopedOrders]);
 
   const statusCounts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const s of ORDER_STATUS_LIST) map[s] = 0;
-    for (const o of orders) {
+    for (const o of scopedOrders) {
       map[o.status] = (map[o.status] || 0) + 1;
     }
     return map;
-  }, [orders]);
+  }, [scopedOrders]);
 
   const chartData = useMemo(() => {
     const buckets: Record<string, { label: string; charges: number; costs: number; expenses: number; profit: number }> = {};
@@ -121,13 +166,13 @@ export function DashboardPage({
       return buckets[key];
     };
 
-    for (const o of orders) {
+    for (const o of scopedOrders) {
       if (o.status === OrderStatus.CANCELLED) continue;
       const b = ensureBucket(o.shoppingDate);
       b.charges += o.totalCustomerCharge;
       b.costs += o.totalPurchaseCost;
     }
-    for (const e of expenses) {
+    for (const e of scopedExpenses) {
       const b = ensureBucket(e.date);
       b.expenses += e.amount;
     }
@@ -142,7 +187,7 @@ export function DashboardPage({
         expenses: Math.round(val.expenses * 100) / 100,
         profit: Math.round((val.charges - val.costs - val.expenses) * 100) / 100,
       }));
-  }, [orders, expenses]);
+  }, [scopedOrders, scopedExpenses]);
 
   const isEmpty =
     customers.length === 0 && orders.length === 0 && transactions.length === 0 && expenses.length === 0;
@@ -170,6 +215,25 @@ export function DashboardPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {categories.length > 0 && (
+            <div className="inline-flex items-center gap-2 bg-white border border-[#CBD3CE] rounded-lg px-3 py-2">
+              <Folder className="w-4 h-4 text-[#0E4B3A] shrink-0" />
+              <select
+                value={folderFilter}
+                onChange={(e) => setFolderFilter(e.target.value)}
+                className="text-sm font-medium bg-transparent focus:outline-none text-[#14201C] cursor-pointer"
+                aria-label="Filter dashboard by folder"
+              >
+                <option value="all">All Folders</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+                <option value={UNCATEGORIZED_FOLDER_ID}>Uncategorized</option>
+              </select>
+            </div>
+          )}
           <button
             type="button"
             onClick={onQuickRecordPayment}
@@ -227,12 +291,16 @@ export function DashboardPage({
       {/* Primary Hero Profit Strip (Net Profit, Gross Profit, Money Received, Outstanding Debt) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-[#0E4B3A] text-white rounded-xl p-5">
-          <p className="text-xs text-white/75 font-medium">Net Profit</p>
+          <p className="text-xs text-white/75 font-medium">
+            {isFilteredByFolder ? 'Folder Profit' : 'Net Profit'}
+          </p>
           <p className="font-mono-num text-2xl sm:text-3xl font-semibold mt-2 tracking-tight">
-            {formatMoney(summary.netProfit, sym)}
+            {formatMoney(isFilteredByFolder ? summary.totalGrossProfit : summary.netProfit, sym)}
           </p>
           <p className="text-xs text-white/75 mt-2">
-            Gross profit minus operating expenses
+            {isFilteredByFolder
+              ? 'Folder gross profit (shared expenses excluded)'
+              : 'Gross profit minus operating expenses'}
           </p>
         </div>
 
@@ -320,6 +388,100 @@ export function DashboardPage({
           </p>
         </div>
       </div>
+
+      {/* Performance by Folder / Category */}
+      {folderSummaries.length > 0 && folderFilter === 'all' && (
+        <div className="bg-white border border-[#E2E6E3] rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E2E6E3] flex items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-2xl font-semibold text-[#14201C]">
+                Performance by Folder
+              </h2>
+              <p className="text-xs text-[#52615B] mt-0.5">
+                Money received, charges, profit earned, and debt grouped by your category folders
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('customers')}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0E4B3A] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              <span>Manage folders</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-[#F7F8F7] border-b border-[#E2E6E3] text-xs font-medium text-[#52615B]">
+                  <th className="text-left px-5 py-3">Folder</th>
+                  <th className="text-right px-4 py-3">Clients</th>
+                  <th className="text-right px-4 py-3">Orders</th>
+                  <th className="text-right px-4 py-3">Money Received</th>
+                  <th className="text-right px-4 py-3">Charges</th>
+                  <th className="text-right px-4 py-3">Profit Earned</th>
+                  <th className="text-right px-5 py-3">Balances / Debt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E6E3]">
+                {folderSummaries.map((folder) => (
+                  <tr
+                    key={folder.id}
+                    onClick={() =>
+                      onOpenFolder ? onOpenFolder(folder.id) : onNavigate('customers')
+                    }
+                    className="hover:bg-[#F7F8F7]/70 transition-colors cursor-pointer"
+                  >
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-white shrink-0"
+                          style={{ backgroundColor: folder.color }}
+                        >
+                          <Folder className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#14201C] truncate">{folder.name}</p>
+                          {folder.description && (
+                            <p className="text-[11px] text-[#52615B] truncate max-w-[220px]">
+                              {folder.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num text-[#52615B]">
+                      {folder.customerCount}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num text-[#52615B]">
+                      {folder.activeOrders}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num text-[#14201C] whitespace-nowrap">
+                      {formatMoney(folder.totalMoneyReceived, sym)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num text-[#14201C] whitespace-nowrap">
+                      {formatMoney(folder.totalCustomerCharges, sym)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num font-semibold text-[#15803D] whitespace-nowrap">
+                      {formatMoney(folder.totalGrossProfit, sym)}
+                    </td>
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <p className="font-mono-num text-xs font-semibold text-[#0E4B3A]">
+                        {formatMoney(folder.availableBalances, sym)}
+                      </p>
+                      {folder.outstandingDebts > 0 && (
+                        <p className="font-mono-num text-[11px] text-red-700">
+                          -{formatMoney(folder.outstandingDebts, sym)} debt
+                        </p>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Analytics Row: Financial Trend Chart + Status & Debt Watchlist */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">

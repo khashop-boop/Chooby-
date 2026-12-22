@@ -1,6 +1,8 @@
 import {
   OrderStatus,
   WalletTransactionType,
+  type Category,
+  type CategorySummary,
   type Customer,
   type CustomerAnalytics,
   type DashboardSummary,
@@ -10,6 +12,8 @@ import {
   type StatementEntry,
   type WalletTransaction,
 } from '../types/models';
+
+export const UNCATEGORIZED_FOLDER_ID = '__uncategorized__';
 
 export function roundMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -333,4 +337,127 @@ export function getPeriodRange(period: ReportPeriod, anchorDate: string): {
 
 export function isDateInRange(dateStr: string, start: string, end: string): boolean {
   return dateStr >= start && dateStr <= end;
+}
+
+export function getCustomerFolderKey(
+  customer: Customer,
+  validCategoryIds: Set<string>
+): string {
+  const cid = customer.categoryId || '';
+  return cid && validCategoryIds.has(cid) ? cid : UNCATEGORIZED_FOLDER_ID;
+}
+
+export function computeCategorySummaries(
+  categories: Category[],
+  customers: Customer[],
+  transactions: WalletTransaction[],
+  orders: Order[],
+  allTimeTransactions?: WalletTransaction[],
+  allTimeOrders?: Order[]
+): CategorySummary[] {
+  const validIds = new Set(categories.map((c) => c.id));
+  const grouped = new Map<string, Customer[]>();
+  for (const cat of categories) {
+    grouped.set(cat.id, []);
+  }
+  const uncategorized: Customer[] = [];
+
+  for (const cust of customers) {
+    const key = getCustomerFolderKey(cust, validIds);
+    if (key === UNCATEGORIZED_FOLDER_ID) {
+      uncategorized.push(cust);
+    } else {
+      grouped.get(key)!.push(cust);
+    }
+  }
+
+  const buildSummary = (
+    id: string,
+    name: string,
+    color: string,
+    isUncategorized: boolean,
+    folderCustomers: Customer[],
+    description?: string
+  ): CategorySummary => {
+    const custIds = new Set(folderCustomers.map((c) => c.id));
+    let totalMoneyReceived = 0;
+    for (const tx of transactions) {
+      if (custIds.has(tx.customerId) && tx.type === WalletTransactionType.DEPOSIT) {
+        totalMoneyReceived += tx.amount;
+      }
+    }
+
+    let activeOrders = 0;
+    let pendingOrders = 0;
+    let completedOrders = 0;
+    let totalCustomerCharges = 0;
+    let totalActualPurchaseCosts = 0;
+
+    for (const order of orders) {
+      if (!custIds.has(order.customerId) || order.status === OrderStatus.CANCELLED) continue;
+      activeOrders += 1;
+      totalCustomerCharges += order.totalCustomerCharge;
+      totalActualPurchaseCosts += order.totalPurchaseCost;
+      if (order.status === OrderStatus.PENDING || order.status === OrderStatus.PROCESSING) {
+        pendingOrders += 1;
+      }
+      if (order.status === OrderStatus.DELIVERED) {
+        completedOrders += 1;
+      }
+    }
+
+    const balTx = allTimeTransactions ?? transactions;
+    const balOrd = allTimeOrders ?? orders;
+    let availableBalances = 0;
+    let outstandingDebts = 0;
+    for (const cust of folderCustomers) {
+      const a = computeCustomerAnalytics(cust, balTx, balOrd);
+      if (a.walletBalance > 0) availableBalances += a.walletBalance;
+      if (a.walletBalance < 0) outstandingDebts += Math.abs(a.walletBalance);
+    }
+
+    totalMoneyReceived = roundMoney(totalMoneyReceived);
+    totalCustomerCharges = roundMoney(totalCustomerCharges);
+    totalActualPurchaseCosts = roundMoney(totalActualPurchaseCosts);
+    availableBalances = roundMoney(availableBalances);
+    outstandingDebts = roundMoney(outstandingDebts);
+
+    return {
+      id,
+      name,
+      description,
+      color,
+      isUncategorized,
+      customerCount: folderCustomers.length,
+      activeOrders,
+      pendingOrders,
+      completedOrders,
+      totalMoneyReceived,
+      totalCustomerCharges,
+      totalActualPurchaseCosts,
+      totalGrossProfit: roundMoney(totalCustomerCharges - totalActualPurchaseCosts),
+      availableBalances,
+      outstandingDebts,
+      netWalletPosition: roundMoney(availableBalances - outstandingDebts),
+    };
+  };
+
+  const result: CategorySummary[] = categories.map((cat) =>
+    buildSummary(cat.id, cat.name, cat.color, false, grouped.get(cat.id) || [], cat.description)
+  );
+
+  if (uncategorized.length > 0) {
+    result.push(
+      buildSummary(
+        UNCATEGORIZED_FOLDER_ID,
+        'Uncategorized',
+        '#64748B',
+        true,
+        uncategorized,
+        'Customers not yet placed into a folder'
+      )
+    );
+  }
+
+  return result;
 }

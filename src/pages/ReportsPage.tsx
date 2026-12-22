@@ -1,20 +1,24 @@
 import { useMemo, useState } from 'react';
-import { Download, FileSpreadsheet } from 'lucide-react';
+import { Download, FileSpreadsheet, Folder } from 'lucide-react';
 import {
   exportBusinessReportExcel,
   exportBusinessReportPdf,
 } from '../lib/exports';
 import {
+  computeCategorySummaries,
   computeCustomerAnalytics,
   computeDashboardSummary,
   formatDateDisplay,
   formatMoney,
+  getCustomerFolderKey,
   getPeriodRange,
   isDateInRange,
+  UNCATEGORIZED_FOLDER_ID,
 } from '../lib/finance';
 import { todayISO } from '../lib/validation';
 import type {
   BusinessSettings,
+  Category,
   Customer,
   Expense,
   Order,
@@ -24,6 +28,7 @@ import type {
 
 interface ReportsPageProps {
   settings: BusinessSettings;
+  categories: Category[];
   customers: Customer[];
   transactions: WalletTransaction[];
   orders: Order[];
@@ -40,6 +45,7 @@ const PERIODS: { key: ReportPeriod; label: string }[] = [
 
 export function ReportsPage({
   settings,
+  categories,
   customers,
   transactions,
   orders,
@@ -49,19 +55,49 @@ export function ReportsPage({
   const sym = settings.currencySymbol;
   const [period, setPeriod] = useState<ReportPeriod>('monthly');
   const [anchorDate, setAnchorDate] = useState(todayISO());
+  const [folderFilter, setFolderFilter] = useState<string>('all');
 
   const range = useMemo(() => getPeriodRange(period, anchorDate), [period, anchorDate]);
+  const validCategoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+
+  const folderLabel = useMemo(() => {
+    if (folderFilter === 'all') return 'All Folders';
+    if (folderFilter === UNCATEGORIZED_FOLDER_ID) return 'Uncategorized';
+    return categories.find((c) => c.id === folderFilter)?.name || 'All Folders';
+  }, [folderFilter, categories]);
 
   const scoped = useMemo(() => {
-    const periodOrders = orders.filter((o) => isDateInRange(o.shoppingDate, range.start, range.end));
-    const periodTx = transactions.filter((t) => isDateInRange(t.date, range.start, range.end));
-    const periodExpenses = expenses.filter((e) => isDateInRange(e.date, range.start, range.end));
-    const summary = computeDashboardSummary(customers, periodTx, periodOrders, periodExpenses);
-    // Customer balances reflect all-time wallet state for accurate debt tracking, while period totals show activity
-    const allTimeBalances = new Map(
-      customers.map((c) => [c.id, computeCustomerAnalytics(c, transactions, orders)])
+    const isFolderFiltered = folderFilter !== 'all';
+    const scopedCustomers = isFolderFiltered
+      ? customers.filter((c) => getCustomerFolderKey(c, validCategoryIds) === folderFilter)
+      : customers;
+    const scopedCustomerIds = new Set(scopedCustomers.map((c) => c.id));
+
+    const periodOrders = orders.filter(
+      (o) =>
+        isDateInRange(o.shoppingDate, range.start, range.end) &&
+        (!isFolderFiltered || scopedCustomerIds.has(o.customerId))
     );
-    const periodCustomerRows = customers.map((c) => {
+    const periodTx = transactions.filter(
+      (t) =>
+        isDateInRange(t.date, range.start, range.end) &&
+        (!isFolderFiltered || scopedCustomerIds.has(t.customerId))
+    );
+    const periodExpenses = isFolderFiltered
+      ? []
+      : expenses.filter((e) => isDateInRange(e.date, range.start, range.end));
+
+    const summary = computeDashboardSummary(
+      scopedCustomers,
+      periodTx,
+      periodOrders,
+      periodExpenses
+    );
+
+    const allTimeBalances = new Map(
+      scopedCustomers.map((c) => [c.id, computeCustomerAnalytics(c, transactions, orders)])
+    );
+    const periodCustomerRows = scopedCustomers.map((c) => {
       const p = computeCustomerAnalytics(c, periodTx, periodOrders);
       const all = allTimeBalances.get(c.id)!;
       return {
@@ -80,10 +116,21 @@ export function ReportsPage({
       0
     );
 
+    const folderRows = computeCategorySummaries(
+      isFolderFiltered ? categories.filter((c) => c.id === folderFilter) : categories,
+      scopedCustomers,
+      periodTx,
+      periodOrders,
+      transactions,
+      orders
+    );
+
     return {
+      isFolderFiltered,
       periodOrders,
       periodTx,
       periodExpenses,
+      folderRows,
       summary: {
         ...summary,
         outstandingCustomerDebts: totalDebtAll,
@@ -91,14 +138,16 @@ export function ReportsPage({
       },
       customerRows: periodCustomerRows,
     };
-  }, [customers, transactions, orders, expenses, range]);
+  }, [categories, customers, transactions, orders, expenses, range, folderFilter, validCategoryIds]);
 
   const handleExportPdf = () => {
     try {
       exportBusinessReportPdf({
         settings,
         periodLabel: range.label,
+        folderLabel,
         summary: scoped.summary,
+        categoryRows: scoped.folderRows,
         customerRows: scoped.customerRows,
         orders: scoped.periodOrders,
         expenses: scoped.periodExpenses,
@@ -114,7 +163,9 @@ export function ReportsPage({
       exportBusinessReportExcel({
         settings,
         periodLabel: range.label,
+        folderLabel,
         summary: scoped.summary,
+        categoryRows: scoped.folderRows,
         customerRows: scoped.customerRows,
         orders: scoped.periodOrders,
         transactions: scoped.periodTx,
@@ -175,7 +226,26 @@ export function ReportsPage({
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {categories.length > 0 && (
+            <div className="inline-flex items-center gap-2 bg-[#F7F8F7] border border-[#E2E6E3] rounded-lg px-2.5 py-1.5">
+              <Folder className="w-3.5 h-3.5 text-[#0E4B3A] shrink-0" />
+              <select
+                value={folderFilter}
+                onChange={(e) => setFolderFilter(e.target.value)}
+                className="text-xs font-medium bg-transparent focus:outline-none text-[#14201C] cursor-pointer"
+                aria-label="Filter report by folder"
+              >
+                <option value="all">All Folders</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+                <option value={UNCATEGORIZED_FOLDER_ID}>Uncategorized</option>
+              </select>
+            </div>
+          )}
           <span className="text-xs font-medium text-[#52615B] whitespace-nowrap">{range.label}</span>
           <input
             type="date"
@@ -240,6 +310,69 @@ export function ReportsPage({
           </p>
         </div>
       </div>
+
+      {/* Folder Breakdown Table */}
+      {scoped.folderRows.length > 0 && (
+        <div className="bg-white border border-[#E2E6E3] rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E2E6E3]">
+            <h2 className="font-display text-2xl font-semibold text-[#14201C]">
+              Performance by Folder
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-[#F7F8F7] border-b border-[#E2E6E3] text-xs font-medium text-[#52615B]">
+                  <th className="text-left px-5 py-3">Folder</th>
+                  <th className="text-right px-4 py-3">Clients</th>
+                  <th className="text-right px-4 py-3">Orders</th>
+                  <th className="text-right px-4 py-3">Payments</th>
+                  <th className="text-right px-4 py-3">Charges</th>
+                  <th className="text-right px-4 py-3">Costs</th>
+                  <th className="text-right px-4 py-3">Profit</th>
+                  <th className="text-right px-5 py-3">Debt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E6E3]">
+                {scoped.folderRows.map((cat) => (
+                  <tr key={cat.id}>
+                    <td className="px-5 py-3">
+                      <div className="inline-flex items-center gap-2">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: cat.color }}
+                        />
+                        <span className="font-medium text-[#14201C]">{cat.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num">{cat.customerCount}</td>
+                    <td className="px-4 py-3 text-right font-mono-num">{cat.activeOrders}</td>
+                    <td className="px-4 py-3 text-right font-mono-num">
+                      {formatMoney(cat.totalMoneyReceived, sym)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num">
+                      {formatMoney(cat.totalCustomerCharges, sym)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num text-[#52615B]">
+                      {formatMoney(cat.totalActualPurchaseCosts, sym)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num font-semibold text-[#15803D]">
+                      {formatMoney(cat.totalGrossProfit, sym)}
+                    </td>
+                    <td
+                      className={`px-5 py-3 text-right font-mono-num font-semibold ${
+                        cat.outstandingDebts > 0 ? 'text-red-700' : 'text-[#52615B]'
+                      }`}
+                    >
+                      {formatMoney(cat.outstandingDebts, sym)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Customer Performance Table */}
       <div className="bg-white border border-[#E2E6E3] rounded-xl overflow-hidden">

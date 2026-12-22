@@ -8,10 +8,13 @@ import {
   deleteWalletTransaction,
 } from '../lib/firestoreService';
 import { formatAmountInput, parseAmountInput, todayISO } from '../lib/validation';
+import { Folder } from 'lucide-react';
+import { getCustomerFolderKey, UNCATEGORIZED_FOLDER_ID } from '../lib/finance';
 import {
   PAYMENT_METHODS,
   WalletTransactionType,
   type BusinessSettings,
+  type Category,
   type Customer,
   type Order,
   type WalletTransaction,
@@ -21,6 +24,7 @@ interface WalletsPageProps {
   ownerId: string;
   actorEmail: string;
   settings: BusinessSettings;
+  categories: Category[];
   customers: Customer[];
   transactions: WalletTransaction[];
   orders: Order[];
@@ -35,6 +39,7 @@ export function WalletsPage({
   ownerId,
   actorEmail,
   settings,
+  categories,
   customers,
   transactions,
   orders,
@@ -46,6 +51,7 @@ export function WalletsPage({
 }: WalletsPageProps) {
   const sym = settings.currencySymbol;
   const [search, setSearch] = useState('');
+  const [folderFilter, setFolderFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | WalletTransactionType>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,23 +91,47 @@ export function WalletsPage({
     return map;
   }, [customers, transactions, orders]);
 
+  const validCategoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+  const categoryById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+  const customerById = useMemo(
+    () => new Map(customers.map((c) => [c.id, c])),
+    [customers]
+  );
+
+  const scopedCustomers = useMemo(() => {
+    if (folderFilter === 'all') return customers;
+    return customers.filter((c) => getCustomerFolderKey(c, validCategoryIds) === folderFilter);
+  }, [customers, folderFilter, validCategoryIds]);
+
+  const scopedCustomerIds = useMemo(
+    () => new Set(scopedCustomers.map((c) => c.id)),
+    [scopedCustomers]
+  );
+
   const totals = useMemo(() => {
     let totalReceived = 0;
     let totalAvailable = 0;
     let totalDebt = 0;
     for (const tx of transactions) {
+      if (folderFilter !== 'all' && !scopedCustomerIds.has(tx.customerId)) continue;
       if (tx.type === WalletTransactionType.DEPOSIT) totalReceived += tx.amount;
     }
-    for (const a of analyticsByCustomer.values()) {
+    for (const c of scopedCustomers) {
+      const a = analyticsByCustomer.get(c.id);
+      if (!a) continue;
       if (a.walletBalance > 0) totalAvailable += a.walletBalance;
       if (a.walletBalance < 0) totalDebt += Math.abs(a.walletBalance);
     }
     return { totalReceived, totalAvailable, totalDebt };
-  }, [transactions, analyticsByCustomer]);
+  }, [transactions, analyticsByCustomer, folderFilter, scopedCustomerIds, scopedCustomers]);
 
   const filteredTx = useMemo(() => {
     const q = search.trim().toLowerCase();
     return transactions.filter((t) => {
+      if (folderFilter !== 'all' && !scopedCustomerIds.has(t.customerId)) return false;
       if (typeFilter !== 'all' && t.type !== typeFilter) return false;
       if (!q) return true;
       return (
@@ -110,7 +140,7 @@ export function WalletsPage({
         t.paymentMethod.toLowerCase().includes(q)
       );
     });
-  }, [transactions, search, typeFilter]);
+  }, [transactions, folderFilter, scopedCustomerIds, search, typeFilter]);
 
   const openModal = (custId?: string) => {
     setCustomerId(custId || customers[0]?.id || '');
@@ -221,15 +251,37 @@ export function WalletsPage({
 
       {/* Filters */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="w-4 h-4 text-[#6B7A74] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search customer, method, or reference..."
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="w-4 h-4 text-[#6B7A74] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search customer, method, or reference..."
+              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#E2E6E3] rounded-lg focus:outline-none focus:border-[#0E4B3A]"
+            />
+          </div>
+
+          {categories.length > 0 && (
+            <div className="inline-flex items-center gap-2 bg-white border border-[#E2E6E3] rounded-lg px-2.5 py-1.5">
+              <Folder className="w-4 h-4 text-[#52615B] shrink-0" />
+              <select
+                value={folderFilter}
+                onChange={(e) => setFolderFilter(e.target.value)}
+                className="text-sm bg-transparent focus:outline-none text-[#14201C] cursor-pointer"
+                aria-label="Filter by folder"
+              >
+                <option value="all">All Folders</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+                <option value={UNCATEGORIZED_FOLDER_ID}>Uncategorized</option>
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="inline-flex items-center gap-1 p-1 bg-[#E9ECEA] rounded-lg self-start">
@@ -289,8 +341,24 @@ export function WalletsPage({
                       <td className="px-5 py-3 text-xs text-[#52615B] whitespace-nowrap">
                         {formatDateDisplay(tx.date)}
                       </td>
-                      <td className="px-4 py-3 font-medium text-[#14201C] whitespace-nowrap">
-                        {tx.customerName}
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <p className="font-medium text-[#14201C]">{tx.customerName}</p>
+                        {customerById.get(tx.customerId)?.categoryId &&
+                          categoryById.get(customerById.get(tx.customerId)!.categoryId!) && (
+                            <p className="inline-flex items-center gap-1.5 text-[11px] text-[#52615B]">
+                              <span
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{
+                                  backgroundColor: categoryById.get(
+                                    customerById.get(tx.customerId)!.categoryId!
+                                  )!.color,
+                                }}
+                              />
+                              <span>
+                                {categoryById.get(customerById.get(tx.customerId)!.categoryId!)!.name}
+                              </span>
+                            </p>
+                          )}
                       </td>
                       <td className="px-4 py-3 text-xs capitalize text-[#52615B] whitespace-nowrap">
                         {tx.type}
